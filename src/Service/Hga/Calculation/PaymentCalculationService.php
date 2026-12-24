@@ -295,11 +295,11 @@ class PaymentCalculationService
      *   kostenkonto_bezeichnung: string|null
      * }>
      */
-    public function getAllPaymentDetails(int $year, bool $usePaymentDate = false): array
+    public function getAllPaymentDetails(\App\Entity\Weg $weg, int $year, bool $usePaymentDate = false): array
     {
         $payments = $usePaymentDate
-            ? $this->zahlungRepository->getAllPaymentsByPaymentDateYear($year)
-            : $this->zahlungRepository->getAllPaymentsByDateYear($year);
+            ? $this->zahlungRepository->getAllPaymentsByPaymentDateYear($weg, $year)
+            : $this->zahlungRepository->getAllPaymentsByDateYear($weg, $year);
 
         $details = [];
         foreach ($payments as $payment) {
@@ -329,9 +329,9 @@ class PaymentCalculationService
      *   total_amount: float
      * }
      */
-    public function getExpenseDetailsByDateRange(\DateTimeInterface $startDate, \DateTimeInterface $endDate): array
+    public function getExpenseDetailsByDateRange(\App\Entity\Weg $weg, \DateTimeInterface $startDate, \DateTimeInterface $endDate): array
     {
-        $payments = $this->zahlungRepository->getAllExpensesByDateRange($startDate, $endDate);
+        $payments = $this->zahlungRepository->getAllExpensesByDateRange($weg, $startDate, $endDate);
 
         return $this->buildExpenseDetailsPayload($payments);
     }
@@ -452,9 +452,9 @@ class PaymentCalculationService
      *
      * @return array{income: float, expense: float}
      */
-    public function getPaymentTotalsByDateYear(int $year): array
+    public function getPaymentTotalsByDateYear(\App\Entity\Weg $weg, int $year): array
     {
-        return $this->zahlungRepository->getPaymentTotalsByDateYear($year);
+        return $this->zahlungRepository->getPaymentTotalsByDateYear($weg, $year);
     }
 
     /**
@@ -462,9 +462,9 @@ class PaymentCalculationService
      *
      * @return array<string, float>
      */
-    public function getVermoegenPaymentSummary(int $year): array
+    public function getVermoegenPaymentSummary(\App\Entity\Weg $weg, int $year): array
     {
-        return $this->zahlungRepository->getVermoegenPaymentSummary($year);
+        return $this->zahlungRepository->getVermoegenPaymentSummary($weg, $year);
     }
 
     /**
@@ -472,9 +472,9 @@ class PaymentCalculationService
      *
      * @return array<string, float>
      */
-    public function getVermoegenPaymentSummaryUntil(int $year, \DateTimeInterface $endDate): array
+    public function getVermoegenPaymentSummaryUntil(\App\Entity\Weg $weg, int $year, \DateTimeInterface $endDate): array
     {
-        return $this->zahlungRepository->getVermoegenPaymentSummary($year, $endDate);
+        return $this->zahlungRepository->getVermoegenPaymentSummary($weg, $year, $endDate);
     }
 
     /**

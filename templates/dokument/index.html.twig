@@ -5,6 +5,7 @@
 {% block body %}
     <div class="antialiased bg-gray-50 dark:bg-gray-900"
          data-controller="dokument rechnung hga-quality-check"
+         data-hga-quality-check-csrf-token-value="{{ csrf_token('hga_quality_check') }}"
          data-dokument-new-url-value="{{ path('app_dokument_new', {'modal': '1'}) }}"
          data-dokument-edit-url-value="{{ path('app_dokument_edit', {'id': 'DOKUMENT_ID', 'modal': '1'}) }}"
          data-dokument-delete-url-value="{{ path('app_dokument_delete', {'id': 'DOKUMENT_ID'}) }}"
@@ -125,7 +126,7 @@
                                         {% endif %}
                                     </td>
                                     <td class="flex space-x-2">
-                                        {% if dokument.kategorie == 'hausgeldabrechnung' %}
+                                        {% if dokument.kategorie == 'hausgeldabrechnung' and is_granted('ROLE_ACCOUNTANT') %}
                                         <button type="button"
                                                 data-dokument-id="{{ dokument.id }}"
                                                 data-action="{{ 'click->hga-quality-check#checkWithOllama'|raw }}"

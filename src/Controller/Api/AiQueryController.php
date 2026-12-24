@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Controller\Api;
 
+use App\Entity\Weg;
+use App\Repository\WegRepository;
+use App\Security\WegMembershipAccess;
 use App\Service\AiQueryService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -17,6 +20,8 @@ class AiQueryController extends AbstractController
 {
     public function __construct(
         private readonly AiQueryService $aiQueryService,
+        private readonly WegRepository $wegRepository,
+        private readonly WegMembershipAccess $wegAccess,
     ) {
     }
 
@@ -24,14 +29,18 @@ class AiQueryController extends AbstractController
      * Answer with Ollama (local, DSGVO-compliant).
      *
      * POST /api/ai/query/ollama
-     * Body: {"query": "Wie viel haben wir 2024 für Heizung ausgegeben?"}
+     * Body: {"query": "Wie viel haben wir 2024 für Heizung ausgegeben?", "weg_id": 1}
      */
     #[Route('/query/ollama', name: 'query_ollama', methods: ['POST'])]
     public function queryOllama(Request $request): JsonResponse
     {
+        if (!$this->isCsrfTokenValid('ai_query', $request->headers->get('X-CSRF-Token'))) {
+            return $this->json(['success' => false, 'error' => 'Invalid CSRF token'], 403);
+        }
+
         $data = json_decode($request->getContent(), true);
 
-        if (!isset($data['query']) || empty(mb_trim($data['query']))) {
+        if (!\is_array($data) || !\is_string($data['query'] ?? null) || '' === mb_trim($data['query'])) {
             return $this->json([
                 'success' => false,
                 'error' => 'Query parameter is required',
@@ -39,15 +48,19 @@ class AiQueryController extends AbstractController
         }
 
         $query = mb_trim($data['query']);
+        $weg = $this->requestedWeg($request);
+        if ($weg instanceof JsonResponse) {
+            return $weg;
+        }
 
         try {
-            $result = $this->aiQueryService->answerWithOllama($query);
+            $result = $this->aiQueryService->answerWithOllama($query, $weg);
 
             return $this->json($result, $result['success'] ? 200 : 500);
-        } catch (\Exception $e) {
+        } catch (\Exception) {
             return $this->json([
                 'success' => false,
-                'error' => $e->getMessage(),
+                'error' => 'AI query failed',
             ], 500);
         }
     }
@@ -56,7 +69,7 @@ class AiQueryController extends AbstractController
      * Answer with Claude (cloud API, dev-only).
      *
      * POST /api/ai/query/claude
-     * Body: {"query": "Wie viel haben wir 2024 für Heizung ausgegeben?"}
+     * Body: {"query": "Wie viel haben wir 2024 für Heizung ausgegeben?", "weg_id": 1}
      */
     #[Route('/query/claude', name: 'query_claude', methods: ['POST'])]
     public function queryClaude(Request $request): JsonResponse
@@ -69,9 +82,13 @@ class AiQueryController extends AbstractController
             ], 403);
         }
 
+        if (!$this->isCsrfTokenValid('ai_query', $request->headers->get('X-CSRF-Token'))) {
+            return $this->json(['success' => false, 'error' => 'Invalid CSRF token'], 403);
+        }
+
         $data = json_decode($request->getContent(), true);
 
-        if (!isset($data['query']) || empty(mb_trim($data['query']))) {
+        if (!\is_array($data) || !\is_string($data['query'] ?? null) || '' === mb_trim($data['query'])) {
             return $this->json([
                 'success' => false,
                 'error' => 'Query parameter is required',
@@ -79,15 +96,19 @@ class AiQueryController extends AbstractController
         }
 
         $query = mb_trim($data['query']);
+        $weg = $this->requestedWeg($request);
+        if ($weg instanceof JsonResponse) {
+            return $weg;
+        }
 
         try {
-            $result = $this->aiQueryService->answerWithClaude($query);
+            $result = $this->aiQueryService->answerWithClaude($query, $weg);
 
             return $this->json($result, $result['success'] ? 200 : 500);
-        } catch (\Exception $e) {
+        } catch (\Exception) {
             return $this->json([
                 'success' => false,
-                'error' => $e->getMessage(),
+                'error' => 'AI query failed',
             ], 500);
         }
     }
@@ -96,7 +117,7 @@ class AiQueryController extends AbstractController
      * Compare answers from Ollama and Claude side-by-side.
      *
      * POST /api/ai/query/compare
-     * Body: {"query": "Wie viel haben wir 2024 für Heizung ausgegeben?"}
+     * Body: {"query": "Wie viel haben wir 2024 für Heizung ausgegeben?", "weg_id": 1}
      */
     #[Route('/query/compare', name: 'query_compare', methods: ['POST'])]
     public function queryCompare(Request $request): JsonResponse
@@ -109,9 +130,13 @@ class AiQueryController extends AbstractController
             ], 403);
         }
 
+        if (!$this->isCsrfTokenValid('ai_query', $request->headers->get('X-CSRF-Token'))) {
+            return $this->json(['success' => false, 'error' => 'Invalid CSRF token'], 403);
+        }
+
         $data = json_decode($request->getContent(), true);
 
-        if (!isset($data['query']) || empty(mb_trim($data['query']))) {
+        if (!\is_array($data) || !\is_string($data['query'] ?? null) || '' === mb_trim($data['query'])) {
             return $this->json([
                 'success' => false,
                 'error' => 'Query parameter is required',
@@ -119,15 +144,19 @@ class AiQueryController extends AbstractController
         }
 
         $query = mb_trim($data['query']);
+        $weg = $this->requestedWeg($request);
+        if ($weg instanceof JsonResponse) {
+            return $weg;
+        }
 
         try {
-            $result = $this->aiQueryService->compareProviders($query);
+            $result = $this->aiQueryService->compareProviders($query, $weg);
 
             return $this->json($result);
-        } catch (\Exception $e) {
+        } catch (\Exception) {
             return $this->json([
                 'success' => false,
-                'error' => $e->getMessage(),
+                'error' => 'AI query failed',
             ], 500);
         }
     }
@@ -136,21 +165,30 @@ class AiQueryController extends AbstractController
      * Rate an AI response (for learning).
      *
      * POST /api/ai/response/{id}/rate
-     * Body: {"rating": "good"} or {"rating": "bad"}
+     * Body: {"rating": "good", "weg_id": 1} or {"rating": "bad", "weg_id": 1}
      */
     #[Route('/response/{id}/rate', name: 'rate_response', methods: ['POST'])]
     public function rateResponse(int $id, Request $request): JsonResponse
     {
+        if (!$this->isCsrfTokenValid('ai_rate', $request->headers->get('X-CSRF-Token'))) {
+            return $this->json(['success' => false, 'error' => 'Invalid CSRF token'], 403);
+        }
+
+        $weg = $this->requestedWeg($request);
+        if ($weg instanceof JsonResponse) {
+            return $weg;
+        }
+
         $data = json_decode($request->getContent(), true);
 
-        if (!isset($data['rating']) || !\in_array($data['rating'], ['good', 'bad'], true)) {
+        if (!\is_array($data) || !\in_array($data['rating'] ?? null, ['good', 'bad'], true)) {
             return $this->json([
                 'success' => false,
                 'error' => 'Rating must be "good" or "bad"',
             ], 400);
         }
 
-        $success = $this->aiQueryService->rateResponse($id, $data['rating']);
+        $success = $this->aiQueryService->rateResponse($id, $data['rating'], $weg);
 
         return $this->json([
             'success' => $success,
@@ -161,7 +199,7 @@ class AiQueryController extends AbstractController
     /**
      * Legacy endpoint - defaults to Ollama.
      *
-     * POST /api/ai/query
+     * POST /api/ai/query with query and weg_id
      *
      * @deprecated Use /api/ai/query/ollama or /api/ai/query/claude
      */
@@ -207,5 +245,21 @@ class AiQueryController extends AbstractController
             'success' => true,
             'examples' => $examples,
         ]);
+    }
+
+    private function requestedWeg(Request $request): Weg|JsonResponse
+    {
+        $data = json_decode($request->getContent(), true);
+        $wegId = \is_array($data) ? filter_var($data['weg_id'] ?? null, \FILTER_VALIDATE_INT) : false;
+        if (false === $wegId || $wegId <= 0) {
+            return $this->json(['success' => false, 'error' => 'A WEG selection is required'], 400);
+        }
+
+        $weg = $this->wegRepository->find($wegId);
+        if (null === $weg || !\in_array($wegId, $this->wegAccess->readableWegIds(), true)) {
+            return $this->json(['success' => false, 'error' => 'WEG not found'], 404);
+        }
+
+        return $weg;
     }
 }

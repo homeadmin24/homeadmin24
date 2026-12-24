@@ -2,11 +2,15 @@
 
 namespace App\Controller;
 
+use App\Accounting\Value\LegacyWegSource;
 use App\Entity\WegEinheit;
 use App\Repository\DienstleisterRepository;
 use App\Repository\KostenkontoRepository;
+use App\Repository\WegRepository;
 use App\Repository\ZahlungRepository;
 use App\Repository\ZahlungskategorieRepository;
+use App\Security\LegacyWegAccess;
+use App\Security\WegMembershipAccess;
 use App\Service\ZahlungKategorisierungService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -18,8 +22,9 @@ use Symfony\Component\Routing\Attribute\Route;
 class ZahlungController extends AbstractController
 {
     #[Route('/', name: 'app_zahlung_index', methods: ['GET'])]
-    public function index(Request $request, ZahlungRepository $zahlungRepository, KostenkontoRepository $kostenkontoRepository, ZahlungskategorieRepository $zahlungskategorieRepository, DienstleisterRepository $dienstleisterRepository, EntityManagerInterface $entityManager): Response
+    public function index(Request $request, ZahlungRepository $zahlungRepository, KostenkontoRepository $kostenkontoRepository, ZahlungskategorieRepository $zahlungskategorieRepository, DienstleisterRepository $dienstleisterRepository, EntityManagerInterface $entityManager, LegacyWegAccess $wegAccess, WegMembershipAccess $membershipAccess, WegRepository $wegRepository): Response
     {
+        $allowedIds = $wegAccess->readableSourceIds(LegacyWegSource::Zahlung);
         // Get filter parameters
         $kostenkontoId = $request->query->get('kostenkonto');
         $zahlungskategorieId = $request->query->get('zahlungskategorie');
@@ -58,7 +63,7 @@ class ZahlungController extends AbstractController
         // Build criteria for filtering
         if ($onlyUncategorized) {
             // Find payments where hauptkategorie OR kostenkonto is missing
-            $zahlungen = $zahlungRepository->findUncategorized();
+            $zahlungen = $zahlungRepository->findUncategorizedForIds($allowedIds);
         } elseif ($startDate || $endDate) {
             // Use new flexible filtering method when date range is provided
             $criteria = [];
@@ -78,7 +83,7 @@ class ZahlungController extends AbstractController
                 $criteria['abrechnungsjahrZuordnung'] = $abrechnungsjahr;
             }
 
-            $zahlungen = $zahlungRepository->findByFilters($criteria, $startDate, $endDate);
+            $zahlungen = $zahlungRepository->findByFilters($criteria, $allowedIds, $startDate, $endDate);
         } else {
             $criteria = [];
             if ($kostenkontoId) {
@@ -98,10 +103,8 @@ class ZahlungController extends AbstractController
             }
 
             // Get filtered payments
-            $zahlungen = $zahlungRepository->findBy(
-                $criteria,
-                ['datum' => 'DESC']
-            );
+            $criteria['id'] = $allowedIds;
+            $zahlungen = [] === $allowedIds ? [] : $zahlungRepository->findBy($criteria, ['datum' => 'DESC']);
         }
 
         // Apply transaction type filter (income/expense) after fetching
@@ -139,7 +142,9 @@ class ZahlungController extends AbstractController
         $kostenkontos = $kostenkontoRepository->findBy(['isActive' => true], ['nummer' => 'ASC']);
         $zahlungskategorien = $zahlungskategorieRepository->findBy([], ['name' => 'ASC']);
         $dienstleister = $dienstleisterRepository->findServiceProvidersOnly();
-        $wegEinheiten = $entityManager->getRepository(WegEinheit::class)->findBy([], ['nummer' => 'ASC']);
+        $wegIds = $membershipAccess->readableWegIds();
+        $wegs = [] === $wegIds ? [] : $wegRepository->findBy(['id' => $wegIds]);
+        $wegEinheiten = [] === $wegs ? [] : $entityManager->getRepository(WegEinheit::class)->findBy(['weg' => $wegs], ['nummer' => 'ASC']);
 
         return $this->render('zahlung/index.html.twig', [
             'zahlungen' => $zahlungen,
@@ -172,6 +177,7 @@ class ZahlungController extends AbstractController
         ZahlungRepository $zahlungRepository,
         ZahlungKategorisierungService $kategorisierungService,
         EntityManagerInterface $entityManager,
+        LegacyWegAccess $wegAccess,
     ): Response {
         if (!$this->isCsrfTokenValid('bulk_kategorisieren', $request->request->get('_token'))) {
             $this->addFlash('error', 'Ungültiges CSRF-Token.');
@@ -180,7 +186,7 @@ class ZahlungController extends AbstractController
         }
 
         // Get all uncategorized payments (missing hauptkategorie OR kostenkonto)
-        $zahlungen = $zahlungRepository->findUncategorized();
+        $zahlungen = $zahlungRepository->findUncategorizedForIds($wegAccess->readableSourceIds(LegacyWegSource::Zahlung));
 
         $categorized = 0;
         foreach ($zahlungen as $zahlung) {

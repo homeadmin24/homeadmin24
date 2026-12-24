@@ -472,10 +472,12 @@ PROMPT;
     /** @param array<array-key, mixed> $context */
     private function buildQueryPrompt(string $query, array $context): string
     {
+        $wegId = $context['_weg_id'] ?? null;
+        unset($context['_weg_id']);
         $contextStr = json_encode($context, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE);
 
-        // Get good Claude examples for few-shot learning
-        $fewShotExamples = $this->getFewShotExamples(5);
+        // Few-shot material must come from the same WEG as the current query.
+        $fewShotExamples = \is_int($wegId) && $wegId > 0 ? $this->getFewShotExamples($wegId, 5) : '';
 
         return <<<PROMPT
 Du bist ein Finanzassistent für WEG-Verwaltung (Wohnungseigentümergemeinschaft).
@@ -511,10 +513,10 @@ PROMPT;
     /**
      * Get good Claude examples for few-shot learning.
      */
-    private function getFewShotExamples(int $limit = 5): string
+    private function getFewShotExamples(int $wegId, int $limit = 5): string
     {
         try {
-            $examples = $this->responseRepository->getGoodClaudeExamples($limit);
+            $examples = $this->responseRepository->getGoodClaudeExamplesForWeg($wegId, $limit);
 
             if (empty($examples)) {
                 return ''; // No examples yet

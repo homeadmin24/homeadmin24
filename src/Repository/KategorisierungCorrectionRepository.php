@@ -20,6 +20,8 @@ class KategorisierungCorrectionRepository extends ServiceEntityRepository
 
     /**
      * Find corrections for a similar partner name.
+     *
+     * @return list<KategorisierungCorrection>
      */
     public function findByPartnerPattern(string $partner, int $limit = 5): array
     {
@@ -36,6 +38,8 @@ class KategorisierungCorrectionRepository extends ServiceEntityRepository
 
     /**
      * Get correction statistics.
+     *
+     * @return array{total_corrections: mixed, by_type: list<array<string, mixed>>, top_corrected_patterns: list<array<string, mixed>>}
      */
     public function getCorrectionStats(): array
     {

@@ -144,4 +144,32 @@ class HgaServiceTest extends TestCase
 
         $this->service->generateReportData($einheit, 2024);
     }
+
+    public function testReportFailureDoesNotExposeCalculationDetails(): void
+    {
+        $sensitive = 'synthetic-owner-and-bank-sentinel';
+        $weg = $this->createMock(Weg::class);
+        $einheit = $this->createMock(WegEinheit::class);
+        $einheit->method('getMiteigentumsanteile')->willReturn('290/1000');
+        $einheit->method('getWeg')->willReturn($weg);
+        $this->mockExternalCostService->method('validateExternalCostData')->willReturn([]);
+        $this->mockCostCalculationService->method('calculateTotalCosts')
+            ->willThrowException(new \RuntimeException($sensitive));
+
+        $this->mockLogger->expects($this->once())->method('error')
+            ->with('Failed to generate report data', [
+                'einheit' => null,
+                'year' => 2024,
+                'error_class' => \RuntimeException::class,
+            ]);
+
+        try {
+            $this->service->generateReportData($einheit, 2024);
+            $this->fail('Expected report generation to fail');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Failed to generate report data', $exception->getMessage());
+            $this->assertNull($exception->getPrevious());
+            $this->assertStringNotContainsString($sensitive, (string) $exception);
+        }
+    }
 }

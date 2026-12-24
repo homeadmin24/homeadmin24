@@ -2,12 +2,14 @@
 
 namespace App\Controller;
 
+use App\Accounting\Value\AccountingPermission;
 use App\Entity\Dokument;
 use App\Entity\Weg;
 use App\Entity\WegEinheit;
 use App\Form\AbrechnungGenerateType;
 use App\Repository\WegEinheitRepository;
 use App\Repository\WegRepository;
+use App\Security\WegMembershipAccess;
 use App\Service\Hga\HgaServiceInterface;
 use App\Service\Hga\Report\PdfReportGenerator;
 use Doctrine\ORM\EntityManagerInterface;
@@ -26,6 +28,7 @@ class HgaController extends AbstractController
         private EntityManagerInterface $entityManager,
         private WegRepository $wegRepository,
         private WegEinheitRepository $wegEinheitRepository,
+        private WegMembershipAccess $wegAccess,
     ) {
     }
 
@@ -49,6 +52,7 @@ class HgaController extends AbstractController
 
             $data = $form->getData();
             $weg = $data['weg'];
+            $this->wegAccess->assertAllowed($weg, AccountingPermission::Write);
             $jahr = $data['jahr'];
             $format = 'pdf';
 
@@ -58,6 +62,9 @@ class HgaController extends AbstractController
             foreach ($einheitenIds as $einheitId) {
                 $einheit = $this->wegEinheitRepository->find($einheitId);
                 if ($einheit) {
+                    if ($einheit->getWeg()?->getId() !== $weg->getId()) {
+                        throw $this->createAccessDeniedException('Unit belongs to another WEG');
+                    }
                     $einheiten[] = $einheit;
                 }
             }
@@ -92,6 +99,7 @@ class HgaController extends AbstractController
         if (!$weg) {
             return new JsonResponse(['error' => 'WEG nicht gefunden'], 404);
         }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Read);
 
         $einheiten = $this->wegEinheitRepository->findBy(['weg' => $weg], ['nummer' => 'ASC']);
 
@@ -115,6 +123,11 @@ class HgaController extends AbstractController
         if (!$einheit) {
             throw $this->createNotFoundException('Unit not found');
         }
+        $weg = $einheit->getWeg();
+        if (null === $weg) {
+            throw $this->createAccessDeniedException('Unit has no WEG');
+        }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Read);
 
         try {
             // Validate inputs using HGA service
@@ -212,6 +225,7 @@ class HgaController extends AbstractController
         return $filePath;
     }
 
+    /** @param array<array-key, mixed>|null $hgaData */
     private function saveToDocumentSystem(string $filePath, Weg $weg, WegEinheit $einheit, int $jahr, string $format, ?array $hgaData = null): Dokument
     {
         $fileName = basename($filePath);

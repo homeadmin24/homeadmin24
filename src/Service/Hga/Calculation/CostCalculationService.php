@@ -38,7 +38,7 @@ class CostCalculationService
         $mea = $this->extractMEAAsDecimal($einheit);
 
         $zahlungen = $usePaymentDate
-            ? $this->zahlungRepository->getPaymentsByPaymentDateYear($year)
+            ? $this->zahlungRepository->getPaymentsByPaymentDateYear($weg, $year)
             : $this->zahlungRepository->getPaymentsByWegAndYear($weg, $year);
 
         return $this->calculateCostsByKategorisierungsTyp(
@@ -63,7 +63,7 @@ class CostCalculationService
         $mea = $this->extractMEAAsDecimal($einheit);
 
         $zahlungen = $usePaymentDate
-            ? $this->zahlungRepository->getPaymentsByPaymentDateYear($year)
+            ? $this->zahlungRepository->getPaymentsByPaymentDateYear($weg, $year)
             : $this->zahlungRepository->getPaymentsByWegAndYear($weg, $year);
 
         return $this->calculateCostsByKategorisierungsTyp(
@@ -88,7 +88,7 @@ class CostCalculationService
         $mea = $this->extractMEAAsDecimal($einheit);
 
         $zahlungen = $usePaymentDate
-            ? $this->zahlungRepository->getPaymentsByPaymentDateYear($year)
+            ? $this->zahlungRepository->getPaymentsByPaymentDateYear($weg, $year)
             : $this->zahlungRepository->getPaymentsByWegAndYear($weg, $year);
 
         return $this->calculateCostsByKategorisierungsTyp(
@@ -145,7 +145,7 @@ class CostCalculationService
     public function calculateTotalCostsForWeg(Weg $weg, int $year, bool $usePaymentDate = false): array
     {
         $zahlungen = $usePaymentDate
-            ? $this->zahlungRepository->getPaymentsByPaymentDateYear($year)
+            ? $this->zahlungRepository->getPaymentsByPaymentDateYear($weg, $year)
             : $this->zahlungRepository->getPaymentsByWegAndYear($weg, $year);
 
         $totalUmlagefaehig = $this->calculateTotalsByKategorisierungsTyp(

@@ -2,12 +2,19 @@
 
 namespace App\Form;
 
+use App\Accounting\Value\LegacyWegSource;
 use App\Entity\Dienstleister;
 use App\Entity\Kostenkonto;
 use App\Entity\Rechnung;
+use App\Entity\Weg;
 use App\Entity\WegEinheit;
 use App\Entity\Zahlung;
 use App\Entity\Zahlungskategorie;
+use App\Repository\RechnungRepository;
+use App\Repository\WegEinheitRepository;
+use App\Repository\WegRepository;
+use App\Security\LegacyWegAccess;
+use App\Security\WegMembershipAccess;
 use Doctrine\ORM\EntityRepository;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
@@ -22,10 +29,20 @@ use Symfony\Component\OptionsResolver\OptionsResolver;
 
 abstract class BaseZahlungType extends AbstractType
 {
+    public function __construct(
+        private WegMembershipAccess $wegAccess,
+        private LegacyWegAccess $legacyAccess,
+        private WegRepository $wegRepository,
+        private WegEinheitRepository $einheitRepository,
+        private RechnungRepository $rechnungRepository,
+    ) {
+    }
+
     public function configureOptions(OptionsResolver $resolver): void
     {
         $resolver->setDefaults([
             'data_class' => Zahlung::class,
+            'assigned_weg' => null,
             'csrf_protection' => true,
             'attr' => [
                 'novalidate' => 'novalidate', // Enable client-side validation
@@ -89,6 +106,7 @@ abstract class BaseZahlungType extends AbstractType
             ])
             ->add('eigentuemer', EntityType::class, [
                 'class' => WegEinheit::class,
+                'choices' => $this->unitChoices(),
                 'choice_label' => static function (WegEinheit $wegEinheit) {
                     return $wegEinheit->getBezeichnung() . ' - ' . $wegEinheit->getMiteigentuemer();
                 },
@@ -98,10 +116,6 @@ abstract class BaseZahlungType extends AbstractType
                 'attr' => [
                     'data-zahlung-form-target' => 'eigentuemer',
                 ],
-                'query_builder' => static function (EntityRepository $er) {
-                    return $er->createQueryBuilder('we')
-                        ->orderBy('we.bezeichnung', 'ASC');
-                },
             ])
             ->add('dienstleister', EntityType::class, [
                 'class' => Dienstleister::class,
@@ -142,6 +156,7 @@ abstract class BaseZahlungType extends AbstractType
             ])
             ->add('rechnung', EntityType::class, [
                 'class' => Rechnung::class,
+                'choices' => $this->invoiceChoices(),
                 'choice_label' => static function (Rechnung $rechnung) {
                     return $rechnung->getInformation() .
                         ($rechnung->getRechnungsnummer() ? ' (' . $rechnung->getRechnungsnummer() . ')' : '') .
@@ -153,10 +168,6 @@ abstract class BaseZahlungType extends AbstractType
                 'attr' => [
                     'data-zahlung-form-target' => 'rechnung',
                 ],
-                'query_builder' => static function (EntityRepository $er) {
-                    return $er->createQueryBuilder('r')
-                        ->orderBy('r.id', 'DESC');
-                },
             ])
             ->add('gesamtMwSt', NumberType::class, [
                 'label' => 'Gesamt MwSt. (€)',
@@ -205,8 +216,9 @@ abstract class BaseZahlungType extends AbstractType
      */
     protected function addDynamicValidation(FormBuilderInterface $builder): void
     {
+        $allowedInvoices = $this->invoiceChoices();
         // Add form event listener to handle rechnung field based on dienstleister
-        $builder->addEventListener(FormEvents::PRE_SET_DATA, static function (FormEvent $event) {
+        $builder->addEventListener(FormEvents::PRE_SET_DATA, static function (FormEvent $event) use ($allowedInvoices) {
             $zahlung = $event->getData();
             $form = $event->getForm();
 
@@ -216,6 +228,7 @@ abstract class BaseZahlungType extends AbstractType
 
                 $form->add('rechnung', EntityType::class, [
                     'class' => Rechnung::class,
+                    'choices' => array_values(array_filter($allowedInvoices, static fn (Rechnung $rechnung): bool => $rechnung->getDienstleister()?->getId() === $dienstleister->getId())),
                     'choice_label' => static function (Rechnung $rechnung) {
                         return $rechnung->getInformation() .
                             ($rechnung->getRechnungsnummer() ? ' (' . $rechnung->getRechnungsnummer() . ')' : '') .
@@ -227,18 +240,12 @@ abstract class BaseZahlungType extends AbstractType
                     'attr' => [
                         'data-zahlung-form-target' => 'rechnung',
                     ],
-                    'query_builder' => static function (EntityRepository $er) use ($dienstleister) {
-                        return $er->createQueryBuilder('r')
-                            ->where('r.dienstleister = :dienstleister')
-                            ->setParameter('dienstleister', $dienstleister)
-                            ->orderBy('r.id', 'DESC');
-                    },
                 ]);
             }
         });
 
         // Handle form submission
-        $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (FormEvent $event) {
+        $builder->addEventListener(FormEvents::PRE_SUBMIT, static function (FormEvent $event) use ($allowedInvoices) {
             $data = $event->getData();
             $form = $event->getForm();
 
@@ -246,6 +253,7 @@ abstract class BaseZahlungType extends AbstractType
             if (!empty($data['dienstleister'])) {
                 $form->add('rechnung', EntityType::class, [
                     'class' => Rechnung::class,
+                    'choices' => array_values(array_filter($allowedInvoices, static fn (Rechnung $rechnung): bool => $rechnung->getDienstleister()?->getId() === (int) $data['dienstleister'])),
                     'choice_label' => static function (Rechnung $rechnung) {
                         return $rechnung->getInformation() .
                             ($rechnung->getRechnungsnummer() ? ' (' . $rechnung->getRechnungsnummer() . ')' : '') .
@@ -257,14 +265,35 @@ abstract class BaseZahlungType extends AbstractType
                     'attr' => [
                         'data-zahlung-form-target' => 'rechnung',
                     ],
-                    'query_builder' => static function (EntityRepository $er) use ($data) {
-                        return $er->createQueryBuilder('r')
-                            ->where('r.dienstleister = :dienstleister')
-                            ->setParameter('dienstleister', $data['dienstleister'])
-                            ->orderBy('r.id', 'DESC');
-                    },
                 ]);
             }
         });
+    }
+
+    /** @return list<Weg> */
+    protected function wegChoices(): array
+    {
+        $wegIds = $this->wegAccess->readableWegIds();
+
+        return [] === $wegIds ? [] : $this->wegRepository->findBy(['id' => $wegIds]);
+    }
+
+    /** @return list<WegEinheit> */
+    private function unitChoices(): array
+    {
+        $wegs = $this->wegChoices();
+        if ([] === $wegs) {
+            return [];
+        }
+
+        return $this->einheitRepository->findBy(['weg' => $wegs], ['nummer' => 'ASC']);
+    }
+
+    /** @return list<Rechnung> */
+    private function invoiceChoices(): array
+    {
+        $invoiceIds = $this->legacyAccess->readableSourceIds(LegacyWegSource::Rechnung);
+
+        return [] === $invoiceIds ? [] : $this->rechnungRepository->findBy(['id' => $invoiceIds], ['id' => 'DESC']);
     }
 }

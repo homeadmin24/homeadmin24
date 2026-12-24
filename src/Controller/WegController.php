@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Accounting\Value\AccountingPermission;
 use App\Entity\KategorisierungsTyp;
 use App\Entity\Kostenkonto;
 use App\Entity\Umlageschluessel;
@@ -13,6 +14,7 @@ use App\Repository\UmlageschluesselRepository;
 use App\Repository\UserRepository;
 use App\Repository\WegEinheitRepository;
 use App\Repository\WegRepository;
+use App\Security\WegMembershipAccess;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -23,6 +25,10 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 class WegController extends AbstractController
 {
+    public function __construct(private WegMembershipAccess $wegAccess)
+    {
+    }
+
     #[Route('/weg', name: 'app_weg_index')]
     public function index(
         WegRepository $wegRepository,
@@ -32,6 +38,8 @@ class WegController extends AbstractController
         \App\Repository\ZahlungskategorieRepository $zahlungskategorieRepository,
         UserRepository $userRepository,
     ): Response {
+        $wegIds = $this->wegAccess->readableWegIds();
+        $wegs = [] === $wegIds ? [] : $wegRepository->findBy(['id' => $wegIds]);
         // Get Umlageschlüssel and sort in HGA display order (same as HgaService)
         $umlageschluessel = $umlageschluesselRepository->findAll();
         $hgaOrder = ['01*', '02*', '03*', '04*', '05*', '06*', '07*'];
@@ -51,8 +59,8 @@ class WegController extends AbstractController
         });
 
         $templateData = [
-            'wegs' => $wegRepository->findAll(),
-            'wegEinheiten' => $wegEinheitRepository->findAll(),
+            'wegs' => $wegs,
+            'wegEinheiten' => [] === $wegs ? [] : $wegEinheitRepository->findBy(['weg' => $wegs]),
             'umlageschluessel' => $umlageschluessel,
             'kostenkontos' => $kostenkontoRepository->findBy([], ['nummer' => 'ASC']),
             'kategorisierungsTypen' => KategorisierungsTyp::cases(),
@@ -98,6 +106,7 @@ class WegController extends AbstractController
         Request $request,
         EntityManagerInterface $entityManager,
     ): Response {
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Write);
         if (!$this->isCsrfTokenValid('weg_edit', (string) $request->request->get('_token'))) {
             return $this->invalidCsrfResponse('weg');
         }
@@ -122,6 +131,11 @@ class WegController extends AbstractController
         Request $request,
         EntityManagerInterface $entityManager,
     ): Response {
+        $weg = $wegEinheit->getWeg();
+        if (null === $weg) {
+            throw $this->createAccessDeniedException('Unit has no WEG');
+        }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Write);
         if (!$this->isCsrfTokenValid('einheit_edit', (string) $request->request->get('_token'))) {
             return $this->invalidCsrfResponse('einheiten');
         }

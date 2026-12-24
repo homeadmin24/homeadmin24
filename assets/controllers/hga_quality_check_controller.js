@@ -1,6 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
+    static values = { csrfToken: String }
     static targets = [
         "resultsModal",
         "resultsContent",
@@ -41,18 +42,14 @@ export default class extends Controller {
         try {
             const formData = new FormData();
             formData.append('provider', provider);
+            formData.append('_token', this.csrfTokenValue);
 
             const response = await fetch(`/dokument/${this.currentDokumentId}/quality-check`, {
                 method: 'POST',
                 body: formData
             });
 
-            // Log response for debugging
-            console.log('Response status:', response.status);
-            console.log('Response headers:', response.headers);
-
             const responseText = await response.text();
-            console.log('Response body:', responseText);
 
             if (!response.ok) {
                 // Try to parse JSON error
@@ -288,6 +285,7 @@ export default class extends Controller {
     async submitRating(helpful) {
         try {
             const formData = new FormData();
+            formData.append('_token', this.csrfTokenValue);
             formData.append('ai_provider', this.currentProvider);
             formData.append('ai_result', JSON.stringify(this.currentResults));
             formData.append('type', 'rating');
@@ -331,6 +329,7 @@ export default class extends Controller {
 
         try {
             const formData = new FormData();
+            formData.append('_token', this.csrfTokenValue);
             formData.append('ai_provider', this.currentProvider);
             formData.append('ai_result', JSON.stringify(this.currentResults));
             formData.append('type', type);

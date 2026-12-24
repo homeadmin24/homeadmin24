@@ -52,7 +52,8 @@ User Interface (/dokument/{id})
 DokumentController
 POST /dokument/{id}/quality-check
 POST /dokument/{id}/quality-feedback
-GET  /dokument/{id}/quality-check-debug
+GET  /dokument/{id}/quality-check-debug (Prompt und POST-Formular)
+POST /dokument/{id}/quality-check-debug (vollständige Prüfung mit CSRF)
          |
          v
 HgaQualityCheckService
@@ -129,15 +130,15 @@ HgaQualityFeedback
 |-------|--------|--------|
 | `/dokument/{id}/quality-check` | POST | Done |
 | `/dokument/{id}/quality-feedback` | POST | Done |
-| `/dokument/{id}/quality-check-debug` | GET | Done (dev utility) |
+| `/dokument/{id}/quality-check-debug` | GET/POST | GET zeigt Prompt und Formular; POST startet KI mit CSRF |
 
 ### Learning Loop
 
 | Component | Status | Details |
 |-----------|--------|---------|
 | Feedback collection (UI -> DB) | Done | Modal UI persists to hga_quality_feedback table |
-| Feedback injection into AI prompts | Done | 10 most recent issues added to prompt context |
-| Repository: getRecentIssues() | Done | Used by HgaQualityCheckService for prompt context |
+| Feedback injection into AI prompts | Done | Up to 10 recent issues from the document's WEG; none if its WEG is missing |
+| Repository: getRecentIssuesForWeg() | Done | Used by HgaQualityCheckService for prompt context |
 | Repository: getUnimplementedFeedback() | Done | Query exists, no UI consumer |
 | Repository: getProviderStatistics() | Done | Query exists, no UI consumer |
 | Repository: getFrequentIssues() | Done | Query exists, no UI consumer |
@@ -203,11 +204,9 @@ HgaQualityFeedback
 # View prompt only (instant):
 http://127.0.0.1:8000/dokument/102/quality-check-debug
 
-# Full analysis with Ollama (60-90s):
-http://127.0.0.1:8000/dokument/102/quality-check-debug?full=1&provider=ollama
-
-# Full analysis with Claude (3-5s):
-http://127.0.0.1:8000/dokument/102/quality-check-debug?full=1&provider=claude
+# Für eine vollständige Prüfung im Browser anmelden, Prompt-Seite öffnen,
+# Provider wählen und das dortige POST-Formular absenden. GET full=1 löst
+# keinen Provideraufruf mehr aus.
 ```
 
 ### Understanding Results
@@ -245,7 +244,7 @@ hga_quality_feedback table
          |
          v
 HgaQualityCheckService.runQualityChecks()
-  - Calls getRecentIssues(10) from repository
+  - Calls getRecentIssuesForWeg(document.weg, 10) from repository
   - Injects recent false_negative and new_check feedback into AI prompt
   - AI sees: "Users previously reported these issues, watch for them"
          |
@@ -265,7 +264,7 @@ AI produces better-informed analysis
 
 ```php
 // Used automatically by HgaQualityCheckService
-$repo->getRecentIssues(10);
+$repo->getRecentIssuesForWeg($document->getWeg(), 10);
 
 // Ready for admin dashboard
 $repo->getUnimplementedFeedback();   // Issues not yet acted on

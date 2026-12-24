@@ -64,19 +64,16 @@ class ZahlungKategorisierungService
 
         // AI fallback: If pattern matching didn't find a kostenkonto and AI is enabled
         if (!$kostenkonto && $this->aiEnabled && $this->ollamaService->isEnabled()) {
-            $this->logger->info('Pattern matching failed, trying AI categorization', [
-                'bezeichnung' => $zahlung->getBezeichnung(),
-                'partner' => $zahlung->getBuchungspartner(),
-            ]);
+            $this->logger->info('Pattern matching failed, trying AI categorization');
 
             $aiResult = $this->tryAiCategorization($zahlung);
 
-            if ($aiResult && isset($aiResult['kostenkonto'])) {
+            if (null !== $aiResult) {
                 $kostenkonto = $this->kostenkontoRepository->findOneBy(['nummer' => $aiResult['kostenkonto']]);
 
                 if ($kostenkonto) {
-                    $zahlung->setAiConfidence($aiResult['confidence'] ?? null);
-                    $zahlung->setAiReasoning($aiResult['reasoning'] ?? null);
+                    $zahlung->setAiConfidence(number_format($aiResult['confidence'], 2, '.', ''));
+                    $zahlung->setAiReasoning($aiResult['reasoning']);
 
                     $this->logger->info('AI categorization successful', [
                         'kostenkonto' => $aiResult['kostenkonto'],
@@ -265,10 +262,8 @@ class ZahlungKategorisierungService
             return $this->kostenkontoRepository->findOneBy(['nummer' => '045100']); // Laufende Instandhaltung
         }
 
-        // Heating maintenance/repair invoices
-        if (str_contains($dienstleisterArt, 'heizung')) {
-            return $this->kostenkontoRepository->findOneBy(['nummer' => '041300']); // Wartung Heizung
-        }
+        // Heating is already handled by the earlier 006000 branch. Do not
+        // silently introduce a different maintenance allocation in this cleanup.
 
         return null;
     }
@@ -496,11 +491,14 @@ class ZahlungKategorisierungService
         // Calculate score based on MINIMUM word count to handle single vs. multiple owner names
         $minWords = min(\count($words1), \count($words2));
 
-        return $minWords > 0 ? $matchCount / $minWords : 0.0;
+        // explode() always yields at least one element, even for an empty name.
+        return $matchCount / $minWords;
     }
 
     /**
      * Get historical payments similar to the current payment for AI context.
+     *
+     * @return list<array{bezeichnung: string|null, partner: string|null, betrag: string|null, kostenkonto: string|null, kostenkonto_name: string|null, date: string|null}>
      */
     private function getHistoricalPayments(Zahlung $zahlung): array
     {
@@ -540,6 +538,8 @@ class ZahlungKategorisierungService
 
     /**
      * Get learning examples from user corrections for AI context.
+     *
+     * @return list<array{bezeichnung: string, partner: string|null, betrag: string, suggested_kostenkonto: string|null, actual_kostenkonto: string|null, actual_kostenkonto_name: string|null, correction_type: string}>
      */
     private function getLearningExamples(Zahlung $zahlung): array
     {
@@ -569,12 +569,19 @@ class ZahlungKategorisierungService
 
     /**
      * Try to categorize payment using AI.
+     *
+     * @return array{kostenkonto: string, confidence: float, reasoning: string}|null
      */
     private function tryAiCategorization(Zahlung $zahlung): ?array
     {
+        $amount = $zahlung->getBetrag();
+        if (null === $amount || !is_numeric($amount) || !is_finite((float) $amount)) {
+            return null; // Missing/invalid amounts must not become an invented zero.
+        }
+
         try {
             // Get all active kostenkonto for AI to choose from
-            $allKostenkonto = $this->kostenkontoRepository->findBy(['active' => true]);
+            $allKostenkonto = $this->kostenkontoRepository->findBy(['isActive' => true]);
             $availableKategorien = [];
 
             foreach ($allKostenkonto as $konto) {
@@ -592,20 +599,43 @@ class ZahlungKategorisierungService
             $result = $this->ollamaService->suggestKostenkonto(
                 bezeichnung: $zahlung->getBezeichnung() ?? '',
                 partner: $zahlung->getBuchungspartner() ?? '',
-                betrag: $zahlung->getBetrag(),
+                betrag: (float) $amount, // Legacy AI context only; never an authoritative calculation.
                 historicalData: $historicalData,
                 learningExamples: $learningExamples,
                 availableKategorien: $availableKategorien,
             );
 
-            return $result;
+            return $this->validateAiCategorization($result);
         } catch (\Exception $e) {
             $this->logger->error('AI categorization failed', [
-                'error' => $e->getMessage(),
+                'exception_class' => $e::class,
                 'zahlung_id' => $zahlung->getId(),
             ]);
 
             return null;
         }
+    }
+
+    /**
+     * Validate the legacy categorization field schema before domain use.
+     * Extra provider keys are not copied; this is not an accounting calculation.
+     *
+     * @param array<array-key, mixed> $result
+     *
+     * @return array{kostenkonto: string, confidence: float, reasoning: string}|null
+     */
+    private function validateAiCategorization(array $result): ?array
+    {
+        $account = $result['kostenkonto'] ?? null;
+        $confidence = $result['confidence'] ?? null;
+        $reasoning = $result['reasoning'] ?? null;
+        if (!\is_string($account) || '' === mb_trim($account)
+            || (!\is_float($confidence) && !\is_int($confidence))
+            || !is_finite((float) $confidence) || $confidence < 0 || $confidence > 1
+            || !\is_string($reasoning)) {
+            return null;
+        }
+
+        return ['kostenkonto' => $account, 'confidence' => (float) $confidence, 'reasoning' => $reasoning];
     }
 }

@@ -4,6 +4,9 @@ namespace App\Form;
 
 use App\Entity\Dienstleister;
 use App\Entity\Rechnung;
+use App\Entity\Weg;
+use App\Repository\WegRepository;
+use App\Security\WegMembershipAccess;
 use Doctrine\ORM\EntityRepository;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
@@ -16,9 +19,27 @@ use Symfony\Component\OptionsResolver\OptionsResolver;
 
 class RechnungType extends AbstractType
 {
+    public function __construct(
+        private WegRepository $wegRepository,
+        private WegMembershipAccess $wegAccess,
+    ) {
+    }
+
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        $wegIds = $this->wegAccess->readableWegIds();
         $builder
+            ->add('weg', EntityType::class, [
+                'class' => Weg::class,
+                'choices' => [] === $wegIds ? [] : $this->wegRepository->findBy(['id' => $wegIds]),
+                'choice_label' => 'bezeichnung',
+                'label' => 'WEG',
+                'placeholder' => 'WEG auswählen',
+                'required' => true,
+                'mapped' => false,
+                'data' => $options['assigned_weg'],
+                'disabled' => null !== $options['assigned_weg'],
+            ])
             ->add('dienstleister', EntityType::class, [
                 'class' => Dienstleister::class,
                 'choice_label' => 'bezeichnung',
@@ -101,6 +122,7 @@ class RechnungType extends AbstractType
     {
         $resolver->setDefaults([
             'data_class' => Rechnung::class,
+            'assigned_weg' => null,
         ]);
     }
 }

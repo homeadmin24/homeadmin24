@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service\Hga;
 
 use App\Entity\Dokument;
+use App\Entity\HgaQualityFeedback;
 use App\Repository\HgaQualityFeedbackRepository;
 use App\Service\AI\ClaudeProvider;
 use App\Service\OllamaService;
@@ -12,6 +13,9 @@ use Psr\Log\LoggerInterface;
 
 /**
  * AI-powered quality checks for HGA documents.
+ *
+ * @phpstan-type LegacyCheck array{category: string, severity: 'critical'|'high'|'medium'|'low', status: 'pass'|'fail'|'warning', message: string, details: array<array-key, mixed>}
+ * @phpstan-type LegacyAnalysis array{overall_assessment: string, confidence: float, issues_found: array<array-key, mixed>, summary: string}
  */
 class HgaQualityCheckService
 {
@@ -34,19 +38,8 @@ class HgaQualityCheckService
      *   status: 'pass'|'warning'|'critical',
      *   provider: string,
      *   processing_time: float,
-     *   checks: array<array{
-     *     category: string,
-     *     severity: 'critical'|'high'|'medium'|'low',
-     *     status: 'pass'|'fail'|'warning',
-     *     message: string,
-     *     details: array
-     *   }>,
-     *   ai_analysis: array{
-     *     overall_assessment: string,
-     *     confidence: float,
-     *     issues_found: array,
-     *     summary: string
-     *   }|null,
+     *   checks: list<LegacyCheck>,
+     *   ai_analysis: LegacyAnalysis|null,
      *   user_feedback_injected: int
      * }
      */
@@ -73,8 +66,8 @@ class HgaQualityCheckService
         $status = $this->determineOverallStatus($checks);
 
         // Get recent user feedback for AI context
-        $userFeedback = $includeUserFeedback
-            ? $this->feedbackRepository->getRecentIssues(10)
+        $userFeedback = $includeUserFeedback && null !== $dokument->getWeg()
+            ? $this->feedbackRepository->getRecentIssuesForWeg($dokument->getWeg(), 10)
             : [];
 
         // Run AI analysis
@@ -123,7 +116,9 @@ class HgaQualityCheckService
         $checks = array_merge($checks, $this->checkCompliance($hgaData));
 
         // Get recent user feedback
-        $userFeedback = $this->feedbackRepository->getRecentIssues(10);
+        $userFeedback = null !== $dokument->getWeg()
+            ? $this->feedbackRepository->getRecentIssuesForWeg($dokument->getWeg(), 10)
+            : [];
 
         // Build and return prompt
         return $this->buildAIPrompt($hgaData, $checks, $userFeedback);
@@ -131,6 +126,10 @@ class HgaQualityCheckService
 
     /**
      * Check data completeness (critical issues).
+     *
+     * @param array<array-key, mixed> $hgaData
+     *
+     * @return list<LegacyCheck>
      */
     private function checkDataCompleteness(array $hgaData): array
     {
@@ -235,6 +234,10 @@ class HgaQualityCheckService
 
     /**
      * Check calculation plausibility.
+     *
+     * @param array<array-key, mixed> $hgaData
+     *
+     * @return list<LegacyCheck>
      */
     private function checkCalculationPlausibility(array $hgaData): array
     {
@@ -322,6 +325,10 @@ class HgaQualityCheckService
 
     /**
      * Check compliance (§35a, distribution keys, etc.).
+     *
+     * @param array<array-key, mixed> $hgaData
+     *
+     * @return list<LegacyCheck>
      */
     private function checkCompliance(array $hgaData): array
     {
@@ -369,10 +376,12 @@ class HgaQualityCheckService
     /**
      * Run AI analysis using selected provider.
      *
-     * @param array  $hgaData      Structured HGA data
-     * @param array  $checks       Results from rule-based checks
-     * @param string $provider     'ollama' or 'claude'
-     * @param array  $userFeedback Recent user-reported issues
+     * @param array<array-key, mixed>  $hgaData      Structured legacy HGA data
+     * @param list<LegacyCheck>        $checks       Results from rule-based checks
+     * @param string                   $provider     'ollama' or 'claude'
+     * @param list<HgaQualityFeedback> $userFeedback Recent user-reported issues
+     *
+     * @return LegacyAnalysis|null
      */
     private function runAIAnalysis(
         array $hgaData,
@@ -384,13 +393,10 @@ class HgaQualityCheckService
             // Build AI prompt
             $prompt = $this->buildAIPrompt($hgaData, $checks, $userFeedback);
 
-            // Log the prompt for debugging
+            // Log operational metadata only, never document content or owner data.
             $this->logger->info('HGA Quality Check - AI Prompt', [
                 'provider' => $provider,
                 'prompt_length' => mb_strlen($prompt),
-                'prompt' => $prompt,
-                'einheit' => $hgaData['einheit']['nummer'] ?? 'unknown',
-                'year' => $hgaData['year'] ?? 'unknown',
             ]);
 
             // Ollama (local LLM)
@@ -400,7 +406,7 @@ class HgaQualityCheckService
                 // Log the response
                 $this->logger->info('HGA Quality Check - AI Response', [
                     'provider' => $provider,
-                    'response' => $response,
+                    'response_received' => true,
                 ]);
 
                 return $response;
@@ -418,7 +424,7 @@ class HgaQualityCheckService
                 // Log the response
                 $this->logger->info('HGA Quality Check - AI Response', [
                     'provider' => $provider,
-                    'response' => $response,
+                    'response_received' => true,
                 ]);
 
                 return $response;
@@ -435,8 +441,7 @@ class HgaQualityCheckService
         } catch (\Exception $e) {
             $this->logger->error('AI analysis failed', [
                 'provider' => $provider,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'exception_class' => $e::class,
             ]);
 
             // Re-throw in debug mode to see what's happening
@@ -450,6 +455,10 @@ class HgaQualityCheckService
 
     /**
      * Build comprehensive AI prompt with context.
+     *
+     * @param array<array-key, mixed>  $hgaData
+     * @param list<LegacyCheck>        $checks
+     * @param list<HgaQualityFeedback> $userFeedback
      */
     private function buildAIPrompt(array $hgaData, array $checks, array $userFeedback): string
     {
@@ -590,6 +599,10 @@ PROMPT;
 
     /**
      * Determine overall status from check results.
+     *
+     * @param list<LegacyCheck> $checks
+     *
+     * @return 'pass'|'warning'|'critical'
      */
     private function determineOverallStatus(array $checks): string
     {

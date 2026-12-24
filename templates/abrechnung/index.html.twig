@@ -197,7 +197,21 @@
                         <div class="mb-4 rounded-lg bg-red-100 px-4 py-3 text-sm text-red-800">{{ message }}</div>
                     {% endfor %}
 
+                    <form method="get" action="{{ path('app_abrechnung_index') }}" class="mb-4">
+                        <input type="hidden" name="tab" value="hga-config">
+                        <label for="hga-config-weg" class="block text-sm font-medium text-gray-700">WEG</label>
+                        <select id="hga-config-weg" name="weg" required class="mt-1 rounded-lg border border-gray-300 bg-white p-2 text-sm text-gray-900">
+                            <option value="">WEG auswählen</option>
+                            {% for weg in readableWegs %}
+                                <option value="{{ weg.id }}" {{ configWeg and configWeg.id == weg.id ? 'selected' : '' }}>{{ weg.bezeichnung }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="rounded-lg bg-gray-200 px-4 py-2 text-sm">Anzeigen</button>
+                    </form>
+                    {% if configWeg %}
                     <form method="post" action="{{ path('app_abrechnung_hga_config_update') }}" class="space-y-6">
+                        <input type="hidden" name="_token" value="{{ csrf_token('hga_config_update') }}">
+                        <input type="hidden" name="weg_id" value="{{ configWeg.id }}">
                         <div>
                             <label for="hga-section-headers" class="block text-sm font-medium text-gray-700">Section Headers (JSON)</label>
                             <p class="mt-1 text-xs text-gray-500">Texte für Abschnittsüberschriften im PDF (z.B. Titelblöcke und Tabellenüberschriften).</p>
@@ -212,6 +226,7 @@
 
                         <button type="submit" class="inline-flex items-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">Speichern</button>
                     </form>
+                    {% endif %}
                 </div>
                 <div class="{{ app.request.query.get('tab') == 'wirtschaftsplan' ? '' : 'hidden' }} p-4 rounded-lg bg-gray-50" id="styled-wirtschaftsplan" role="tabpanel" aria-labelledby="wirtschaftsplan-tab">
                     <div class="mb-6">
@@ -246,6 +261,15 @@
                                 </div>
                                 <form method="post" action="{{ path('app_abrechnung_wirtschaftsplan_config_create') }}" class="space-y-4">
                                     <input type="hidden" name="_token" value="{{ csrf_token('wirtschaftsplan_create') }}">
+                                    <div>
+                                        <label for="wirtschaftsplan-weg" class="block text-sm font-medium text-gray-700">WEG</label>
+                                        <select id="wirtschaftsplan-weg" name="weg_id" required class="mt-1 block w-full rounded-lg border border-gray-300 bg-white p-2 text-sm text-gray-900">
+                                            <option value="">WEG auswählen</option>
+                                            {% for weg in writableWegs %}
+                                                <option value="{{ weg.id }}">{{ weg.bezeichnung }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
                                     <div>
                                         <label for="wirtschaftsplan-year" class="block text-sm font-medium text-gray-700">Plan-Jahr</label>
                                         <input id="wirtschaftsplan-year" name="plan_year" type="number" value="{{ hgaYear + 1 }}" class="mt-1 block w-40 rounded-lg border border-gray-300 bg-white p-2 text-sm text-gray-900">
@@ -282,6 +306,7 @@
                                 <table class="w-full text-sm text-left text-gray-500">
                                     <thead class="text-xs text-gray-700 uppercase bg-gray-50">
                                         <tr>
+                                            <th scope="col" class="px-6 py-3">WEG</th>
                                             <th scope="col" class="px-6 py-3">Jahr</th>
                                             <th scope="col" class="px-6 py-3">Letzte Änderung</th>
                                             <th scope="col" class="px-6 py-3 text-center">Aktionen</th>
@@ -290,6 +315,7 @@
                                     <tbody>
                                         {% for row in wirtschaftsplanRows %}
                                             <tr class="bg-white border-b hover:bg-gray-50">
+                                                <td class="px-6 py-4">{{ row.wegName }}</td>
                                                 <td class="px-6 py-4 font-medium text-gray-900">{{ row.year }}</td>
                                                 <td class="px-6 py-4">{{ row.updatedAt ? row.updatedAt|date('d.m.Y H:i') : (row.createdAt ? row.createdAt|date('d.m.Y H:i') : '-') }}</td>
                                                 <td class="px-6 py-4 text-center">
@@ -330,7 +356,7 @@
                                 <div class="relative p-4 bg-white rounded-lg shadow dark:bg-gray-800 sm:p-5 max-h-[calc(100vh-6rem)] overflow-y-auto">
                                     <div class="flex justify-between items-center pb-4 mb-4 rounded-t border-b sm:mb-5 dark:border-gray-600">
                                         <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
-                                            Wirtschaftsplan bearbeiten
+                                            Wirtschaftsplan {{ row.wegName }} bearbeiten
                                         </h3>
                                         <button type="button" class="text-gray-400 bg-transparent hover:bg-gray-200 hover:text-gray-900 rounded-lg text-sm p-1.5 ml-auto inline-flex items-center dark:hover:bg-gray-600 dark:hover:text-white" data-modal-hide="editWirtschaftsplanModal-{{ row.id }}">
                                             <svg aria-hidden="true" class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"></path></svg>

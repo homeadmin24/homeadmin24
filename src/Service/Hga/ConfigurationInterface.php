@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Service\Hga;
 
+use App\Entity\Weg;
 use App\Entity\WegEinheit;
 
 /**
@@ -41,19 +42,19 @@ interface ConfigurationInterface
      *
      * @return array<string, string>
      */
-    public function getSectionHeaders(): array;
+    public function getSectionHeaders(Weg $weg): array;
 
     /**
      * Get standard texts for report generation.
      *
      * @return array<string, mixed>
      */
-    public function getStandardTexts(): array;
+    public function getStandardTexts(Weg $weg): array;
 
     /**
      * Get Wirtschaftsplan data for budget planning.
      *
      * @return array<string, mixed>
      */
-    public function getWirtschaftsplanData(int $year = 2025): array;
+    public function getWirtschaftsplanData(Weg $weg, int $year): array;
 }

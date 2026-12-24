@@ -5,6 +5,8 @@ namespace App\Form;
 use App\Entity\BankkontoTyp;
 use App\Entity\Weg;
 use App\Entity\WegKontostand;
+use App\Repository\WegRepository;
+use App\Security\WegMembershipAccess;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
@@ -19,11 +21,19 @@ class WegKontostandType extends AbstractType
 {
     private const INPUT_CLASS = 'bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5';
 
+    public function __construct(
+        private WegRepository $wegRepository,
+        private WegMembershipAccess $wegAccess,
+    ) {
+    }
+
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        $wegIds = $this->wegAccess->readableWegIds();
         $builder
             ->add('weg', EntityType::class, [
                 'class' => Weg::class,
+                'choices' => [] === $wegIds ? [] : $this->wegRepository->findBy(['id' => $wegIds]),
                 'choice_label' => 'bezeichnung',
                 'label' => 'WEG',
                 'required' => true,

@@ -70,21 +70,21 @@ class HgaService implements HgaServiceInterface
             $externalCosts = $this->externalCostService->getAllExternalCosts($einheit, $year);
             $balanceData = $this->balanceCalculationService->getBalanceData($einheit->getWeg(), $year);
             $previousBalanceData = $this->balanceCalculationService->getBalanceData($einheit->getWeg(), $year - 1);
-            $wirtschaftsplanData = $this->configurationService->getWirtschaftsplanData($year);
-            $wirtschaftsplanPlanData = $this->configurationService->getWirtschaftsplanData($year + 1);
+            $wirtschaftsplanData = $this->configurationService->getWirtschaftsplanData($einheit->getWeg(), $year);
+            $wirtschaftsplanPlanData = $this->configurationService->getWirtschaftsplanData($einheit->getWeg(), $year + 1);
             $vermoegenFromConfig = $this->buildVermoegenFromConfig($wirtschaftsplanData, $year);
             $vermoegenOverview = $vermoegenFromConfig['overview'];
             $vermoegenTimeline = $vermoegenFromConfig['timeline'];
-            $paymentYearTotals = $this->paymentCalculationService->getPaymentTotalsByDateYear($year);
-            $vermoegenPayments = $this->paymentCalculationService->getVermoegenPaymentSummary($year);
+            $paymentYearTotals = $this->paymentCalculationService->getPaymentTotalsByDateYear($einheit->getWeg(), $year);
+            $vermoegenPayments = $this->paymentCalculationService->getVermoegenPaymentSummary($einheit->getWeg(), $year);
             $balanceDate = $this->parseBalanceDate($wirtschaftsplanData['bank_balances'] ?? []);
             $vermoegenPaymentsStichtag = $balanceDate
-                ? $this->paymentCalculationService->getVermoegenPaymentSummaryUntil($year, $balanceDate)
+                ? $this->paymentCalculationService->getVermoegenPaymentSummaryUntil($einheit->getWeg(), $year, $balanceDate)
                 : $vermoegenPayments;
             $vermoegenInvoices = $this->paymentCalculationService->getInvoiceOpenItemsSummary($einheit->getWeg(), $year);
             $prevYear = $year - 1;
             $vermoegenPrevFromConfig = $this->buildPreviousVermoegenFromConfig($wirtschaftsplanData, $prevYear);
-            $vermoegenPrevPayments = $this->paymentCalculationService->getVermoegenPaymentSummary($prevYear);
+            $vermoegenPrevPayments = $this->paymentCalculationService->getVermoegenPaymentSummary($einheit->getWeg(), $prevYear);
             $vermoegenPrevInvoices = $this->paymentCalculationService->getInvoiceOpenItemsSummary($einheit->getWeg(), $prevYear);
 
             // Calculate Vermögensabgrenzung (new approach) - both accounts
@@ -181,18 +181,18 @@ class HgaService implements HgaServiceInterface
                 'calculation_date' => new \DateTime(),
                 'income_categories' => Zahlungskategorie::INCOME_CATEGORIES,
                 'configuration' => [
-                    'section_headers' => $this->configurationService->getSectionHeaders(),
-                    'standard_texts' => $this->configurationService->getStandardTexts(),
+                    'section_headers' => $this->configurationService->getSectionHeaders($einheit->getWeg()),
+                    'standard_texts' => $this->configurationService->getStandardTexts($einheit->getWeg()),
                 ],
             ];
         } catch (\Exception $e) {
             $this->logger->error('Failed to generate report data', [
                 'einheit' => $einheit->getId(),
                 'year' => $year,
-                'error' => $e->getMessage(),
+                'error_class' => $e::class,
             ]);
 
-            throw new \RuntimeException('Failed to generate report data: ' . $e->getMessage(), 0, $e);
+            throw new \RuntimeException('Failed to generate report data');
         }
     }
 
@@ -238,7 +238,7 @@ class HgaService implements HgaServiceInterface
         $balance = $this->paymentCalculationService->calculatePaymentBalance($einheit, $year);
         $paymentDetails = $this->paymentCalculationService->getPaymentDetails($einheit, $year);
         $paymentDetailsByDate = $this->paymentCalculationService->getPaymentDetailsByPaymentDate($einheit, $year);
-        $allPaymentDetails = $this->paymentCalculationService->getAllPaymentDetails($year, $usePaymentDate);
+        $allPaymentDetails = $this->paymentCalculationService->getAllPaymentDetails($einheit->getWeg(), $year, $usePaymentDate);
 
         // Get WEG totals for context
         $wegSollTotal = $this->paymentCalculationService->calculateTotalAdvancePaymentsForWeg($einheit, $year);
@@ -597,7 +597,7 @@ class HgaService implements HgaServiceInterface
     }
 
     /**
-     * @param array<string, mixed> $overrides
+     * @param array<array-key, mixed> $overrides
      *
      * @return array{hausgeld_start: ?float, hausgeld_end: ?float, ruecklage_start: ?float, ruecklage_end: ?float}
      */

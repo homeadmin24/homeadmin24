@@ -37,6 +37,16 @@
                           action="{{ path('app_csv_upload') }}"
                           enctype="multipart/form-data">
                         <input type="hidden" name="_token" value="{{ csrf_token('csv_upload') }}">
+
+                        <div class="mb-4">
+                            <label for="weg_id" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">WEG</label>
+                            <select id="weg_id" name="weg_id" required class="w-full rounded-md border-gray-300 dark:bg-gray-700 dark:text-white">
+                                <option value="">WEG auswählen</option>
+                                {% for weg in wegs %}
+                                    <option value="{{ weg.id }}">{{ weg.bezeichnung }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
                         
                         <div class="mb-4">
                             <label for="csv_file" class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">

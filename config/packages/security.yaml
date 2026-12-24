@@ -51,6 +51,10 @@ security:
         - { path: ^/rechnung/.*/(edit|delete), roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }
         - { path: ^/rechnung, roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_VIEWER, ROLE_SUPER_ADMIN] }
         - { path: ^/abrechnung, roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }
+        - { path: ^/csv-import/(upload|import)$, roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }
+        - { path: ^/csv-import, roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }
+        - { path: ^/dokument/[0-9]+/(quality-check-debug|docintel-debug)$, roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }
+        - { path: ^/dokument/[0-9]+/(quality-check|quality-feedback)$, roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }
         - { path: ^/dienstleister/new, roles: [ROLE_WEG_ADMIN, ROLE_PROPERTY_MANAGER, ROLE_SUPER_ADMIN] }
         - { path: ^/dienstleister/.*/(edit|delete), roles: [ROLE_WEG_ADMIN, ROLE_PROPERTY_MANAGER, ROLE_SUPER_ADMIN] }
         - { path: ^/dienstleister, roles: [ROLE_WEG_ADMIN, ROLE_PROPERTY_MANAGER, ROLE_VIEWER, ROLE_SUPER_ADMIN] }

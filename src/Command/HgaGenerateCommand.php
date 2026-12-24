@@ -264,6 +264,7 @@ class HgaGenerateCommand extends Command
         return $outputDir;
     }
 
+    /** @param array<array-key, mixed> $hgaData */
     private function createDokumentRecord(\App\Entity\WegEinheit $einheit, int $year, string $filename, string $filePath, array $hgaData): void
     {
         // Get relative path from project root

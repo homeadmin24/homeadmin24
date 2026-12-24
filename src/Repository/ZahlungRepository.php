@@ -2,9 +2,14 @@
 
 namespace App\Repository;
 
+use App\Accounting\Value\LegacyWegSource;
+use App\Entity\LegacyWegAssignment;
+use App\Entity\Weg;
 use App\Entity\Zahlung;
 use App\Entity\Zahlungskategorie;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -38,77 +43,38 @@ class ZahlungRepository extends ServiceEntityRepository
     */
 
     /**
+     * Get all payments for a WEG and year (periodengerecht - uses abrechnungsjahrZuordnung).
+     *
      * @return Zahlung[]
      */
-    public function findByDateRange(\DateTime $startDate, \DateTime $endDate): array
-    {
-        $year = (int) $startDate->format('Y');
-
-        return $this->createQueryBuilder('z')
-            ->where('(z.datum >= :startDate AND z.datum <= :endDate AND z.abrechnungsjahrZuordnung IS NULL) OR z.abrechnungsjahrZuordnung = :year')
-            ->setParameter('startDate', $startDate)
-            ->setParameter('endDate', $endDate)
-            ->setParameter('year', $year)
-            ->orderBy('z.datum', 'ASC')
-            ->getQuery()
-            ->getResult();
-    }
-
-    /**
-     * @return Zahlung[]
-     */
-    public function findByDateRangeWithSimulations(\DateTime $startDate, \DateTime $endDate, ?bool $includeSimulations = null, bool $onlySimulations = false): array
-    {
-        $year = (int) $startDate->format('Y');
-
-        $qb = $this->createQueryBuilder('z')
-            ->where('(z.datum >= :startDate AND z.datum <= :endDate AND z.abrechnungsjahrZuordnung IS NULL) OR z.abrechnungsjahrZuordnung = :year')
-            ->setParameter('startDate', $startDate)
-            ->setParameter('endDate', $endDate)
-            ->setParameter('year', $year);
-
-        // Handle simulation filtering
-        if ($onlySimulations) {
-            $qb->andWhere('z.isSimulation = true');
-        } elseif (false === $includeSimulations) {
-            $qb->andWhere('z.isSimulation = false');
-        }
-        // If $includeSimulations is true or null, include all payments
-
-        return $qb->orderBy('z.datum', 'ASC')
-            ->getQuery()
-            ->getResult();
-    }
-
-    /**
-     * @return Zahlung[]
-     */
-    public function findByAbrechnungsjahrZuordnung(int $year): array
+    public function getPaymentsByWegAndYear(Weg $weg, int $year): array
     {
         $startDate = new \DateTime($year . '-01-01');
         $endDate = new \DateTime($year . '-12-31');
 
-        return $this->createQueryBuilder('z')
-            ->where('(z.datum >= :startDate AND z.datum <= :endDate AND z.abrechnungsjahrZuordnung IS NULL) OR z.abrechnungsjahrZuordnung = :year')
+        return $this->scopedPaymentQuery($weg)
+            ->andWhere('(z.datum >= :startDate AND z.datum <= :endDate AND z.abrechnungsjahrZuordnung IS NULL) OR z.abrechnungsjahrZuordnung = :year')
             ->andWhere('z.isSimulation = false')
             ->setParameter('startDate', $startDate)
             ->setParameter('endDate', $endDate)
             ->setParameter('year', $year)
             ->orderBy('z.datum', 'ASC')
-            ->getQuery()
-            ->getResult();
+            ->getQuery()->getResult();
     }
 
-    /**
-     * Get all payments for a WEG and year (periodengerecht - uses abrechnungsjahrZuordnung).
-     *
-     * @return Zahlung[]
-     */
-    public function getPaymentsByWegAndYear(\App\Entity\Weg $weg, int $year): array
+    public function findUnassignedByDateAndAmount(\DateTimeInterface $date, string $amount): ?Zahlung
     {
-        // For now, get all payments for the year
-        // In the future, could filter by WEG if needed
-        return $this->findByAbrechnungsjahrZuordnung($year);
+        return $this->createQueryBuilder('z')
+            ->andWhere('z.datum = :date')
+            ->andWhere('z.betrag = :amount')
+            ->andWhere('z.isSimulation = false')
+            ->andWhere('z.id NOT IN (SELECT tenant.sourceId FROM ' . LegacyWegAssignment::class . ' tenant WHERE tenant.sourceType = :tenantSource)')
+            ->setParameter('date', $date, Types::DATE_MUTABLE)
+            ->setParameter('amount', $amount)
+            ->setParameter('tenantSource', LegacyWegSource::Zahlung)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
     }
 
     /**
@@ -119,13 +85,13 @@ class ZahlungRepository extends ServiceEntityRepository
      *
      * @return Zahlung[]
      */
-    public function getPaymentsByPaymentDateYear(int $year): array
+    public function getPaymentsByPaymentDateYear(Weg $weg, int $year): array
     {
         $startDate = new \DateTime($year . '-01-01');
         $endDate = new \DateTime($year . '-12-30'); // 30.12 for Zufluss-/Abfluss
 
-        return $this->createQueryBuilder('z')
-            ->where('z.datum >= :startDate AND z.datum <= :endDate')
+        return $this->scopedPaymentQuery($weg)
+            ->andWhere('z.datum >= :startDate AND z.datum <= :endDate')
             ->andWhere('z.isSimulation = false')
             ->setParameter('startDate', $startDate)
             ->setParameter('endDate', $endDate)
@@ -139,9 +105,9 @@ class ZahlungRepository extends ServiceEntityRepository
      *
      * @return Zahlung[]
      */
-    public function getPaymentsByWegAndDateYear(\App\Entity\Weg $weg, int $year): array
+    public function getPaymentsByWegAndDateYear(Weg $weg, int $year): array
     {
-        return $this->createQueryBuilder('z')
+        return $this->scopedPaymentQuery($weg)
             ->join('z.eigentuemer', 'we')
             ->andWhere('we.weg = :weg')
             ->andWhere('z.abrechnungsjahrZuordnung IS NULL OR z.abrechnungsjahrZuordnung = :year')
@@ -157,12 +123,12 @@ class ZahlungRepository extends ServiceEntityRepository
      *
      * @return Zahlung[]
      */
-    public function getAllPaymentsByDateYear(int $year): array
+    public function getAllPaymentsByDateYear(Weg $weg, int $year): array
     {
         $startDate = new \DateTime($year . '-01-01');
         $endDate = new \DateTime($year . '-12-31');
 
-        return $this->createQueryBuilder('z')
+        return $this->scopedPaymentQuery($weg)
             ->leftJoin('z.hauptkategorie', 'hk')
             ->andWhere('(z.abrechnungsjahrZuordnung = :year OR (z.abrechnungsjahrZuordnung IS NULL AND z.datum BETWEEN :startDate AND :endDate))')
             ->andWhere('z.eigentuemer IS NULL')
@@ -184,12 +150,12 @@ class ZahlungRepository extends ServiceEntityRepository
      *
      * @return Zahlung[]
      */
-    public function getAllPaymentsByPaymentDateYear(int $year): array
+    public function getAllPaymentsByPaymentDateYear(Weg $weg, int $year): array
     {
         $startDate = new \DateTime($year . '-01-01');
         $endDate = new \DateTime($year . '-12-30'); // 30.12 for BGH V ZR 271/12
 
-        return $this->createQueryBuilder('z')
+        return $this->scopedPaymentQuery($weg)
             ->leftJoin('z.hauptkategorie', 'hk')
             ->andWhere('z.datum >= :startDate AND z.datum <= :endDate')
             ->andWhere('(z.abrechnungsjahrZuordnung = :year OR z.abrechnungsjahrZuordnung IS NULL)')
@@ -212,9 +178,9 @@ class ZahlungRepository extends ServiceEntityRepository
      *
      * @return Zahlung[]
      */
-    public function getAllExpensesByDateRange(\DateTimeInterface $startDate, \DateTimeInterface $endDate): array
+    public function getAllExpensesByDateRange(Weg $weg, \DateTimeInterface $startDate, \DateTimeInterface $endDate): array
     {
-        return $this->createQueryBuilder('z')
+        return $this->scopedPaymentQuery($weg)
             ->leftJoin('z.hauptkategorie', 'hk')
             ->andWhere('z.datum >= :startDate AND z.datum <= :endDate')
             ->andWhere('z.eigentuemer IS NULL')
@@ -235,12 +201,12 @@ class ZahlungRepository extends ServiceEntityRepository
      *
      * @return array{income: float, expense: float}
      */
-    public function getPaymentTotalsByDateYear(int $year): array
+    public function getPaymentTotalsByDateYear(Weg $weg, int $year): array
     {
         $startDate = new \DateTime($year . '-01-01');
         $endDate = new \DateTime($year . '-12-31');
 
-        $result = $this->createQueryBuilder('z')
+        $result = $this->scopedPaymentQuery($weg)
             ->leftJoin('z.kostenkonto', 'k')
             ->select(
                 'SUM(CASE WHEN z.betrag > 0 THEN z.betrag ELSE 0 END) AS income',
@@ -265,14 +231,14 @@ class ZahlungRepository extends ServiceEntityRepository
     /**
      * Get payment summary for Vermoegen page (Hausgeld/Ruecklage).
      *
-     * @return array<string, float>
+     * @return array<string, float|array<array-key, float|array<string, float>>> legacy scalar totals plus category/account breakdowns
      */
-    public function getVermoegenPaymentSummary(int $year, ?\DateTimeInterface $endDateOverride = null): array
+    public function getVermoegenPaymentSummary(Weg $weg, int $year, ?\DateTimeInterface $endDateOverride = null): array
     {
         $startDate = new \DateTime($year . '-01-01');
         $endDate = $endDateOverride ? \DateTime::createFromInterface($endDateOverride) : new \DateTime($year . '-12-31');
 
-        $result = $this->createQueryBuilder('z')
+        $result = $this->scopedPaymentQuery($weg)
             ->select(
                 'SUM(CASE WHEN z.betrag > 0 AND z.bankkontoTyp = :hausgeld AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) THEN z.betrag ELSE 0 END) AS hausgeld_income',
                 'SUM(CASE WHEN z.betrag < 0 AND z.bankkontoTyp = :hausgeld AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) THEN z.betrag ELSE 0 END) AS hausgeld_expense',
@@ -303,7 +269,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleResult();
 
-        $paidNotAssignedResult = $this->createQueryBuilder('z')
+        $paidNotAssignedResult = $this->scopedPaymentQuery($weg)
             ->select(
                 'SUM(CASE WHEN z.betrag < 0 AND z.bankkontoTyp = :hausgeld AND z.abrechnungsjahrZuordnung IS NOT NULL AND z.abrechnungsjahrZuordnung != :year AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) THEN z.betrag ELSE 0 END) AS paid_not_assigned_expense',
                 'SUM(CASE WHEN z.betrag > 0 AND z.bankkontoTyp = :hausgeld AND z.abrechnungsjahrZuordnung IS NOT NULL AND z.abrechnungsjahrZuordnung != :year AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) THEN z.betrag ELSE 0 END) AS paid_not_assigned_income'
@@ -318,7 +284,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleResult();
 
-        $paidNotAssignedExpensePrev = $this->createQueryBuilder('z')
+        $paidNotAssignedExpensePrev = $this->scopedPaymentQuery($weg)
             ->select(
                 'SUM(CASE WHEN z.betrag < 0 AND z.bankkontoTyp = :hausgeld AND z.abrechnungsjahrZuordnung < :year AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) THEN z.betrag ELSE 0 END) AS paid_not_assigned_expense_prev_year'
             )
@@ -332,7 +298,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleResult();
 
-        $paidNotAssignedExpenseNext = $this->createQueryBuilder('z')
+        $paidNotAssignedExpenseNext = $this->scopedPaymentQuery($weg)
             ->select(
                 'SUM(CASE WHEN z.betrag < 0 AND z.bankkontoTyp = :hausgeld AND z.abrechnungsjahrZuordnung > :year AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) THEN z.betrag ELSE 0 END) AS paid_not_assigned_expense_next_year'
             )
@@ -346,7 +312,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleResult();
 
-        $paidNotAssignedIncomePrev = $this->createQueryBuilder('z')
+        $paidNotAssignedIncomePrev = $this->scopedPaymentQuery($weg)
             ->select(
                 'SUM(CASE WHEN z.betrag > 0 AND z.bankkontoTyp = :hausgeld AND z.abrechnungsjahrZuordnung < :year AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) THEN z.betrag ELSE 0 END) AS paid_not_assigned_income_prev_year'
             )
@@ -360,7 +326,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleResult();
 
-        $paidNotAssignedIncomeNext = $this->createQueryBuilder('z')
+        $paidNotAssignedIncomeNext = $this->scopedPaymentQuery($weg)
             ->select(
                 'SUM(CASE WHEN z.betrag > 0 AND z.bankkontoTyp = :hausgeld AND z.abrechnungsjahrZuordnung > :year AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) THEN z.betrag ELSE 0 END) AS paid_not_assigned_income_next_year'
             )
@@ -374,7 +340,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleResult();
 
-        $nettoDateResult = $this->createQueryBuilder('z')
+        $nettoDateResult = $this->scopedPaymentQuery($weg)
             ->select(
                 'SUM(CASE WHEN z.bankkontoTyp = :hausgeld AND z.betrag > 0 AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) AND (hk.name IS NULL OR hk.name != :kategorie_umbuchung) THEN z.betrag ELSE 0 END) AS hausgeld_income_date',
                 'SUM(CASE WHEN z.bankkontoTyp = :hausgeld AND z.betrag < 0 AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) AND (hk.name IS NULL OR hk.name != :kategorie_umbuchung) THEN z.betrag ELSE 0 END) AS hausgeld_expense_date',
@@ -391,7 +357,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleResult();
 
-        $paidNotAssignedIncomeRows = $this->createQueryBuilder('z')
+        $paidNotAssignedIncomeRows = $this->scopedPaymentQuery($weg)
             ->select('hk.name AS kategorie', 'k.bezeichnung AS kostenkonto', 'SUM(z.betrag) AS betrag')
             ->leftJoin('z.kostenkonto', 'k')
             ->leftJoin('z.hauptkategorie', 'hk')
@@ -411,7 +377,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
 
-        $paidNotAssignedIncomeNextRows = $this->createQueryBuilder('z')
+        $paidNotAssignedIncomeNextRows = $this->scopedPaymentQuery($weg)
             ->select('hk.name AS kategorie', 'k.bezeichnung AS kostenkonto', 'SUM(z.betrag) AS betrag')
             ->leftJoin('z.kostenkonto', 'k')
             ->leftJoin('z.hauptkategorie', 'hk')
@@ -431,7 +397,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
 
-        $paidNotAssignedExpenseRows = $this->createQueryBuilder('z')
+        $paidNotAssignedExpenseRows = $this->scopedPaymentQuery($weg)
             ->select('hk.name AS kategorie', 'SUM(z.betrag) AS betrag')
             ->leftJoin('z.kostenkonto', 'k')
             ->leftJoin('z.hauptkategorie', 'hk')
@@ -451,7 +417,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
 
-        $paidNotAssignedExpensePrevRows = $this->createQueryBuilder('z')
+        $paidNotAssignedExpensePrevRows = $this->scopedPaymentQuery($weg)
             ->select('hk.name AS kategorie', 'k.bezeichnung AS kostenkonto', 'SUM(z.betrag) AS betrag')
             ->leftJoin('z.kostenkonto', 'k')
             ->leftJoin('z.hauptkategorie', 'hk')
@@ -471,7 +437,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
 
-        $paidNotAssignedExpenseNextRows = $this->createQueryBuilder('z')
+        $paidNotAssignedExpenseNextRows = $this->scopedPaymentQuery($weg)
             ->select('hk.name AS kategorie', 'k.bezeichnung AS kostenkonto', 'SUM(z.betrag) AS betrag')
             ->leftJoin('z.kostenkonto', 'k')
             ->leftJoin('z.hauptkategorie', 'hk')
@@ -491,7 +457,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
 
-        $dateIncomeRows = $this->createQueryBuilder('z')
+        $dateIncomeRows = $this->scopedPaymentQuery($weg)
             ->select('hk.name AS kategorie', 'k.bezeichnung AS kostenkonto', 'SUM(z.betrag) AS betrag')
             ->leftJoin('z.kostenkonto', 'k')
             ->leftJoin('z.hauptkategorie', 'hk')
@@ -509,7 +475,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
 
-        $dateExpenseRows = $this->createQueryBuilder('z')
+        $dateExpenseRows = $this->scopedPaymentQuery($weg)
             ->select('hk.name AS kategorie', 'k.bezeichnung AS kostenkonto', 'SUM(z.betrag) AS betrag')
             ->leftJoin('z.kostenkonto', 'k')
             ->leftJoin('z.hauptkategorie', 'hk')
@@ -527,7 +493,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
 
-        $abjIncomeResult = $this->createQueryBuilder('z')
+        $abjIncomeResult = $this->scopedPaymentQuery($weg)
             ->select(
                 'SUM(CASE WHEN z.bankkontoTyp = :hausgeld AND z.betrag > 0 AND z.abrechnungsjahrZuordnung = :year AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) AND (hk.name IS NULL OR hk.name != :kategorie_umbuchung) THEN z.betrag ELSE 0 END) AS hausgeld_income_abj',
                 'SUM(CASE WHEN z.bankkontoTyp = :hausgeld AND z.betrag < 0 AND z.abrechnungsjahrZuordnung = :year AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) AND (hk.name IS NULL OR hk.name != :kategorie_umbuchung) THEN z.betrag ELSE 0 END) AS hausgeld_expense_abj'
@@ -541,7 +507,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleResult();
 
-        $abjIncomeRows = $this->createQueryBuilder('z')
+        $abjIncomeRows = $this->scopedPaymentQuery($weg)
             ->select('hk.name AS kategorie', 'k.bezeichnung AS kostenkonto', 'SUM(z.betrag) AS betrag')
             ->leftJoin('z.kostenkonto', 'k')
             ->leftJoin('z.hauptkategorie', 'hk')
@@ -558,7 +524,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
 
-        $abjExpenseRows = $this->createQueryBuilder('z')
+        $abjExpenseRows = $this->scopedPaymentQuery($weg)
             ->select('hk.name AS kategorie', 'k.bezeichnung AS kostenkonto', 'SUM(z.betrag) AS betrag')
             ->leftJoin('z.kostenkonto', 'k')
             ->leftJoin('z.hauptkategorie', 'hk')
@@ -583,7 +549,7 @@ class ZahlungRepository extends ServiceEntityRepository
             }
             $category = $row['kategorie'];
             $amount = (float) ($row['betrag'] ?? 0);
-            $paidNotAssignedIncomeByCategory[$category] = $amount;
+            $paidNotAssignedIncomeByCategory[$category] = ($paidNotAssignedIncomeByCategory[$category] ?? 0.0) + $amount;
             if ('Gutschrift Dienstleister' === $category) {
                 $label = $this->normalizeKostenkontoLabel($row['kostenkonto'] ?? null);
                 if (null !== $label) {
@@ -600,7 +566,7 @@ class ZahlungRepository extends ServiceEntityRepository
             }
             $category = $row['kategorie'];
             $amount = (float) ($row['betrag'] ?? 0);
-            $paidNotAssignedIncomeNextByCategory[$category] = $amount;
+            $paidNotAssignedIncomeNextByCategory[$category] = ($paidNotAssignedIncomeNextByCategory[$category] ?? 0.0) + $amount;
             if ('Gutschrift Dienstleister' === $category) {
                 $label = $this->normalizeKostenkontoLabel($row['kostenkonto'] ?? null);
                 if (null !== $label) {
@@ -614,7 +580,8 @@ class ZahlungRepository extends ServiceEntityRepository
             if (!isset($row['kategorie'])) {
                 continue;
             }
-            $paidNotAssignedExpenseByCategory[$row['kategorie']] = (float) ($row['betrag'] ?? 0);
+            $category = $row['kategorie'];
+            $paidNotAssignedExpenseByCategory[$category] = ($paidNotAssignedExpenseByCategory[$category] ?? 0.0) + (float) ($row['betrag'] ?? 0);
         }
 
         $paidNotAssignedExpensePrevByCategory = [];
@@ -625,7 +592,7 @@ class ZahlungRepository extends ServiceEntityRepository
             }
             $category = $row['kategorie'];
             $amount = (float) ($row['betrag'] ?? 0);
-            $paidNotAssignedExpensePrevByCategory[$category] = $amount;
+            $paidNotAssignedExpensePrevByCategory[$category] = ($paidNotAssignedExpensePrevByCategory[$category] ?? 0.0) + $amount;
             $label = $this->normalizeKostenkontoLabel($row['kostenkonto'] ?? null);
             if (null !== $label) {
                 $paidNotAssignedExpensePrevByKostenkonto[$category][$label] = ($paidNotAssignedExpensePrevByKostenkonto[$category][$label] ?? 0.0) + $amount;
@@ -640,7 +607,7 @@ class ZahlungRepository extends ServiceEntityRepository
             }
             $category = $row['kategorie'];
             $amount = (float) ($row['betrag'] ?? 0);
-            $paidNotAssignedExpenseNextByCategory[$category] = $amount;
+            $paidNotAssignedExpenseNextByCategory[$category] = ($paidNotAssignedExpenseNextByCategory[$category] ?? 0.0) + $amount;
             $label = $this->normalizeKostenkontoLabel($row['kostenkonto'] ?? null);
             if (null !== $label) {
                 $paidNotAssignedExpenseNextByKostenkonto[$category][$label] = ($paidNotAssignedExpenseNextByKostenkonto[$category][$label] ?? 0.0) + $amount;
@@ -655,7 +622,7 @@ class ZahlungRepository extends ServiceEntityRepository
             }
             $category = $row['kategorie'];
             $amount = (float) ($row['betrag'] ?? 0);
-            $dateIncomeByCategory[$category] = $amount;
+            $dateIncomeByCategory[$category] = ($dateIncomeByCategory[$category] ?? 0.0) + $amount;
             if ('Gutschrift Dienstleister' === $category) {
                 $label = $this->normalizeKostenkontoLabel($row['kostenkonto'] ?? null);
                 if (null !== $label) {
@@ -672,7 +639,7 @@ class ZahlungRepository extends ServiceEntityRepository
             }
             $category = $row['kategorie'];
             $amount = (float) ($row['betrag'] ?? 0);
-            $dateExpenseByCategory[$category] = $amount;
+            $dateExpenseByCategory[$category] = ($dateExpenseByCategory[$category] ?? 0.0) + $amount;
             $label = $this->normalizeKostenkontoLabel($row['kostenkonto'] ?? null);
             if (null !== $label) {
                 $dateExpenseByKostenkonto[$category][$label] = ($dateExpenseByKostenkonto[$category][$label] ?? 0.0) + $amount;
@@ -687,7 +654,7 @@ class ZahlungRepository extends ServiceEntityRepository
             }
             $category = $row['kategorie'];
             $amount = (float) ($row['betrag'] ?? 0);
-            $abjIncomeByCategory[$category] = $amount;
+            $abjIncomeByCategory[$category] = ($abjIncomeByCategory[$category] ?? 0.0) + $amount;
             if ('Gutschrift Dienstleister' === $category) {
                 $label = $this->normalizeKostenkontoLabel($row['kostenkonto'] ?? null);
                 if (null !== $label) {
@@ -704,14 +671,14 @@ class ZahlungRepository extends ServiceEntityRepository
             }
             $category = $row['kategorie'];
             $amount = (float) ($row['betrag'] ?? 0);
-            $abjExpenseByCategory[$category] = $amount;
+            $abjExpenseByCategory[$category] = ($abjExpenseByCategory[$category] ?? 0.0) + $amount;
             $label = $this->normalizeKostenkontoLabel($row['kostenkonto'] ?? null);
             if (null !== $label) {
                 $abjExpenseByKostenkonto[$category][$label] = ($abjExpenseByKostenkonto[$category][$label] ?? 0.0) + $amount;
             }
         }
 
-        $expenseYearResult = $this->createQueryBuilder('z')
+        $expenseYearResult = $this->scopedPaymentQuery($weg)
             ->select(
                 'SUM(CASE WHEN z.betrag < 0 AND z.bankkontoTyp = :hausgeld AND (k.kategorisierungsTyp IS NULL OR k.kategorisierungsTyp != :ruecklage_typ) AND (hk.name IS NULL OR hk.name != :kategorie_umbuchung) THEN z.betrag ELSE 0 END) AS hausgeld_expense_year'
             )
@@ -727,7 +694,7 @@ class ZahlungRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleResult();
 
-        $incomeByCategoryResult = $this->createQueryBuilder('z')
+        $incomeByCategoryResult = $this->scopedPaymentQuery($weg)
             ->select(
                 'hk.name AS kategorie',
                 'SUM(z.betrag) AS betrag'
@@ -839,8 +806,8 @@ class ZahlungRepository extends ServiceEntityRepository
         $startDate = new \DateTime($year . '-01-01');
         $endDate = new \DateTime($year . '-12-31');
 
-        return $this->createQueryBuilder('z')
-            ->where('(z.datum >= :startDate AND z.datum <= :endDate AND z.abrechnungsjahrZuordnung IS NULL) OR z.abrechnungsjahrZuordnung = :year')
+        return $this->scopedPaymentQuery($einheit->getWeg())
+            ->andWhere('(z.datum >= :startDate AND z.datum <= :endDate AND z.abrechnungsjahrZuordnung IS NULL) OR z.abrechnungsjahrZuordnung = :year')
             ->andWhere('z.isSimulation = false')
             ->andWhere('z.betrag > 0') // Only positive payments (income)
             ->andWhere('z.eigentuemer = :eigentuemer')
@@ -874,8 +841,8 @@ class ZahlungRepository extends ServiceEntityRepository
      */
     public function getOwnerPaymentsByPaymentDateRange(\App\Entity\WegEinheit $einheit, \DateTimeInterface $startDate, \DateTimeInterface $endDate): array
     {
-        return $this->createQueryBuilder('z')
-            ->where('z.datum >= :startDate AND z.datum <= :endDate')
+        return $this->scopedPaymentQuery($einheit->getWeg())
+            ->andWhere('z.datum >= :startDate AND z.datum <= :endDate')
             ->andWhere('z.isSimulation = false')
             ->andWhere('z.betrag > 0') // Only positive payments (income)
             ->andWhere('z.eigentuemer = :eigentuemer')
@@ -892,7 +859,7 @@ class ZahlungRepository extends ServiceEntityRepository
      *
      * @return Zahlung[]
      */
-    public function getWegLevelIncomeByPaymentDate(\App\Entity\Weg $weg, int $year): array
+    public function getWegLevelIncomeByPaymentDate(Weg $weg, int $year): array
     {
         $startDate = new \DateTime($year . '-01-01');
         $endDate = new \DateTime($year . '-12-31');
@@ -905,10 +872,10 @@ class ZahlungRepository extends ServiceEntityRepository
      *
      * @return Zahlung[]
      */
-    public function getWegLevelIncomeByPaymentDateRange(\App\Entity\Weg $weg, \DateTimeInterface $startDate, \DateTimeInterface $endDate): array
+    public function getWegLevelIncomeByPaymentDateRange(Weg $weg, \DateTimeInterface $startDate, \DateTimeInterface $endDate): array
     {
-        return $this->createQueryBuilder('z')
-            ->where('z.datum >= :startDate AND z.datum <= :endDate')
+        return $this->scopedPaymentQuery($weg)
+            ->andWhere('z.datum >= :startDate AND z.datum <= :endDate')
             ->andWhere('z.isSimulation = false')
             ->andWhere('z.betrag > 0') // Only positive payments (income)
             ->andWhere('z.eigentuemer IS NULL') // WEG-level, not linked to owner
@@ -922,32 +889,42 @@ class ZahlungRepository extends ServiceEntityRepository
     }
 
     /**
-     * Find payments that are not fully categorized (missing hauptkategorie OR kostenkonto).
+     * @param list<int> $allowedIds
      *
      * @return Zahlung[]
      */
-    public function findUncategorized(): array
+    public function findUncategorizedForIds(array $allowedIds): array
     {
+        if ([] === $allowedIds) {
+            return [];
+        }
+
         return $this->createQueryBuilder('z')
             ->leftJoin('z.hauptkategorie', 'k')
-            ->where('z.hauptkategorie IS NULL OR z.kostenkonto IS NULL')
-            ->andWhere('k.name IS NULL OR k.name != :umbuchung')
+            ->where('(z.hauptkategorie IS NULL OR z.kostenkonto IS NULL)')
+            ->andWhere('(k.name IS NULL OR k.name != :umbuchung)')
+            ->andWhere('z.id IN (:allowedIds)')
             ->setParameter('umbuchung', 'Umbuchung')
+            ->setParameter('allowedIds', $allowedIds)
             ->orderBy('z.datum', 'DESC')
-            ->getQuery()
-            ->getResult();
+            ->getQuery()->getResult();
     }
 
     /**
      * Find payments with flexible filtering including date range.
      *
      * @param array<string, mixed> $criteria
+     * @param list<int>            $allowedIds
      *
      * @return Zahlung[]
      */
-    public function findByFilters(array $criteria, ?\DateTimeInterface $startDate = null, ?\DateTimeInterface $endDate = null): array
+    public function findByFilters(array $criteria, array $allowedIds, ?\DateTimeInterface $startDate = null, ?\DateTimeInterface $endDate = null): array
     {
+        if ([] === $allowedIds) {
+            return [];
+        }
         $qb = $this->createQueryBuilder('z');
+        $qb->andWhere('z.id IN (:allowedIds)')->setParameter('allowedIds', $allowedIds);
 
         // Apply simple criteria filters
         foreach ($criteria as $field => $value) {
@@ -981,11 +958,11 @@ class ZahlungRepository extends ServiceEntityRepository
      *
      * @return Zahlung[]
      */
-    public function findByWegAndDateRange(\App\Entity\Weg $weg, \DateTimeInterface $startDate, \DateTimeInterface $endDate, string $bankkontoTyp = 'hausgeld'): array
+    public function findByWegAndDateRange(Weg $weg, \DateTimeInterface $startDate, \DateTimeInterface $endDate, string $bankkontoTyp = 'hausgeld'): array
     {
-        return $this->createQueryBuilder('z')
+        return $this->scopedPaymentQuery($weg)
             ->leftJoin('z.eigentuemer', 'we')
-            ->where('we.weg = :weg OR z.eigentuemer IS NULL')
+            ->andWhere('(we.weg = :weg OR z.eigentuemer IS NULL)')
             ->andWhere('z.datum >= :startDate')
             ->andWhere('z.datum <= :endDate')
             ->andWhere('z.bankkontoTyp = :bankkontoTyp')
@@ -997,6 +974,23 @@ class ZahlungRepository extends ServiceEntityRepository
             ->orderBy('z.datum', 'ASC')
             ->getQuery()
             ->getResult();
+    }
+
+    public function createWegScopedQueryBuilder(Weg $weg): QueryBuilder
+    {
+        return $this->scopedPaymentQuery($weg);
+    }
+
+    private function scopedPaymentQuery(Weg $weg): QueryBuilder
+    {
+        if (null === $weg->getId()) {
+            throw new \InvalidArgumentException('Persisted WEG required for payment query');
+        }
+
+        return $this->createQueryBuilder('z')
+            ->andWhere('z.id IN (SELECT tenant.sourceId FROM ' . LegacyWegAssignment::class . ' tenant WHERE tenant.sourceType = :tenantSource AND tenant.weg = :tenantWeg)')
+            ->setParameter('tenantSource', LegacyWegSource::Zahlung)
+            ->setParameter('tenantWeg', $weg);
     }
 
     private function normalizeKostenkontoLabel(?string $label): ?string

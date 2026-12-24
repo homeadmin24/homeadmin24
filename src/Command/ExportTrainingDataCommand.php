@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use App\Entity\AiQueryResponse;
 use App\Repository\AiQueryResponseRepository;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -16,8 +17,8 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * Export AI training data for fine-tuning Ollama.
  *
  * Usage:
- *   php bin/console app:ai:export-training-data > training.jsonl
- *   php bin/console app:ai:export-training-data --min-rating=good --limit=100 > training.jsonl
+ *   php bin/console app:ai:export-training-data --weg-id=1 > training.jsonl
+ *   php bin/console app:ai:export-training-data --weg-id=1 --min-rating=good --limit=100 > training.jsonl
  */
 #[AsCommand(
     name: 'app:ai:export-training-data',
@@ -34,6 +35,12 @@ class ExportTrainingDataCommand extends Command
     protected function configure(): void
     {
         $this
+            ->addOption(
+                'weg-id',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Export examples for this WEG only'
+            )
             ->addOption(
                 'min-rating',
                 null,
@@ -70,9 +77,16 @@ class ExportTrainingDataCommand extends Command
         $limit = (int) $input->getOption('limit');
         $format = $input->getOption('format');
         $markUsed = $input->getOption('mark-used');
+        $wegId = filter_var($input->getOption('weg-id'), \FILTER_VALIDATE_INT);
+        if (false === $wegId || $wegId <= 0) {
+            $io->error('A positive --weg-id is required.');
+
+            return Command::INVALID;
+        }
 
         // Fetch examples
         $criteria = ['provider' => 'claude'];
+        $criteria['weg'] = $wegId;
         if ('null' !== $minRating) {
             $criteria['userRating'] = $minRating;
         }
@@ -89,7 +103,9 @@ class ExportTrainingDataCommand extends Command
             return Command::SUCCESS;
         }
 
-        $io->comment(\sprintf('Found %d examples. Exporting...', \count($examples)), OutputInterface::VERBOSITY_VERBOSE);
+        if ($output->isVerbose()) {
+            $io->comment(\sprintf('Found %d examples. Exporting...', \count($examples)));
+        }
 
         // Export based on format
         match ($format) {
@@ -105,13 +121,15 @@ class ExportTrainingDataCommand extends Command
             $io->success(\sprintf('Marked %d examples as used_for_training', \count($ids)));
         }
 
-        $io->comment(\sprintf(
-            "\n✅ Exported %d training examples\n" .
-            "📊 Stats: %d good ratings from Claude\n" .
-            '🔥 Next: Use for Ollama fine-tuning or few-shot learning',
-            \count($examples),
-            \count(array_filter($examples, static fn ($ex) => 'good' === $ex->getUserRating()))
-        ), OutputInterface::VERBOSITY_VERBOSE);
+        if ($output->isVerbose()) {
+            $io->comment(\sprintf(
+                "\n✅ Exported %d training examples\n" .
+                "📊 Stats: %d good ratings from Claude\n" .
+                '🔥 Next: Use for Ollama fine-tuning or few-shot learning',
+                \count($examples),
+                \count(array_filter($examples, static fn ($ex) => 'good' === $ex->getUserRating()))
+            ));
+        }
 
         return Command::SUCCESS;
     }
@@ -119,6 +137,8 @@ class ExportTrainingDataCommand extends Command
     /**
      * Export as JSONL (one JSON object per line)
      * Format for Ollama fine-tuning.
+     *
+     * @param list<AiQueryResponse> $examples
      */
     private function exportJsonl(array $examples, OutputInterface $output): void
     {
@@ -152,6 +172,8 @@ class ExportTrainingDataCommand extends Command
 
     /**
      * Export as CSV for analysis.
+     *
+     * @param list<AiQueryResponse> $examples
      */
     private function exportCsv(array $examples, OutputInterface $output): void
     {
@@ -173,6 +195,8 @@ class ExportTrainingDataCommand extends Command
 
     /**
      * Format context data for training (more compact).
+     *
+     * @param array<array-key, mixed> $context
      */
     private function formatContextForTraining(array $context): string
     {

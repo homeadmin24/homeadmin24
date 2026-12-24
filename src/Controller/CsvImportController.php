@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Accounting\Value\AccountingPermission;
 use App\Entity\Dokument;
+use App\Entity\Weg;
+use App\Repository\WegRepository;
+use App\Security\WegMembershipAccess;
 use App\Service\BankStatementParsingService;
+use App\Service\CsvImportFileLocator;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -21,13 +26,17 @@ class CsvImportController extends AbstractController
         private EntityManagerInterface $entityManager,
         private SluggerInterface $slugger,
         private string $projectDir,
+        private WegRepository $wegs,
+        private WegMembershipAccess $wegAccess,
     ) {
     }
 
     #[Route('/', name: 'app_csv_import', methods: ['GET'])]
     public function index(): Response
     {
-        return $this->render('csv_import/index.html.twig');
+        return $this->render('csv_import/index.html.twig', [
+            'wegs' => $this->wegs->findBy(['id' => $this->wegAccess->writableWegIds()], ['bezeichnung' => 'ASC']),
+        ]);
     }
 
     #[Route('/upload', name: 'app_csv_upload', methods: ['POST'])]
@@ -37,11 +46,15 @@ class CsvImportController extends AbstractController
             return $this->json(['error' => true, 'message' => 'Ungültiges CSRF-Token.'], 400);
         }
 
-        /** @var UploadedFile $uploadedFile */
         $uploadedFile = $request->files->get('csv_file');
-        if (!$uploadedFile) {
+        if (!$uploadedFile instanceof UploadedFile) {
             return $this->json(['error' => true, 'message' => 'Keine Datei hochgeladen.'], 400);
         }
+        $weg = $this->requestedWeg($request->request->get('weg_id'));
+        if (null === $weg) {
+            return $this->json(['error' => true, 'message' => 'Gültige WEG erforderlich.'], 400);
+        }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Write);
 
         // Validate file type
         $mimeType = $uploadedFile->getMimeType();
@@ -50,19 +63,23 @@ class CsvImportController extends AbstractController
             return $this->json(['error' => true, 'message' => 'Nur CSV-Dateien sind erlaubt.'], 400);
         }
 
+        $newFilename = null;
+        $targetDirectory = $this->projectDir . '/data/dokumente/bank-statements';
         try {
             // Get file info before moving
             $originalName = $uploadedFile->getClientOriginalName();
             $fileSize = $uploadedFile->getSize();
             $originalFilename = pathinfo($originalName, \PATHINFO_FILENAME);
             $originalExtension = pathinfo($originalName, \PATHINFO_EXTENSION);
+            if ('csv' !== mb_strtolower($originalExtension)) {
+                return $this->json(['error' => true, 'message' => 'Nur CSV-Dateien sind erlaubt.'], 400);
+            }
 
             // Generate safe filename
             $safeFilename = $this->slugger->slug($originalFilename);
             $newFilename = $safeFilename . '-' . uniqid() . '.' . mb_strtolower($originalExtension);
 
             // Ensure target directory exists
-            $targetDirectory = $this->projectDir . '/data/dokumente/bank-statements';
             if (!file_exists($targetDirectory)) {
                 mkdir($targetDirectory, 0755, true);
             }
@@ -77,17 +94,39 @@ class CsvImportController extends AbstractController
             $dokument->setDateipfad('bank-statements/' . $newFilename);
             $dokument->setDategroesse($fileSize);
             $dokument->setUploadDatum(new \DateTime());
+            $dokument->setWeg($weg);
 
             // Parse CSV and return preview data
             $previewData = $parsingService->parseCSVPreview($dokument);
+            $request->getSession()->set('csv_import_staged', [
+                'filename' => $newFilename,
+                'original_name' => $originalName,
+                'sha256' => hash_file('sha256', CsvImportFileLocator::resolve($this->projectDir, $newFilename)),
+                'weg_id' => $weg->getId(),
+            ]);
             $previewData['filename'] = $newFilename;
             $previewData['originalName'] = $originalName;
 
             return $this->json($previewData);
-        } catch (\Exception $e) {
-            error_log('CSV Upload Error: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+        } catch (\DomainException $e) {
+            if (\is_string($newFilename)) {
+                $path = $targetDirectory . '/' . $newFilename;
+                if (is_file($path) && !is_link($path)) {
+                    unlink($path);
+                }
+            }
 
-            return $this->json(['error' => true, 'message' => 'Fehler beim Verarbeiten der CSV: ' . $e->getMessage()], 500);
+            return $this->json(['error' => true, 'message' => 'Passende Altzahlung ohne WEG-Zuordnung. Bitte zuerst zuordnen.'], 409);
+        } catch (\Exception $e) {
+            if (\is_string($newFilename)) {
+                $path = $targetDirectory . '/' . $newFilename;
+                if (is_file($path) && !is_link($path)) {
+                    unlink($path);
+                }
+            }
+            error_log('CSV Upload Error: ' . $e::class);
+
+            return $this->json(['error' => true, 'message' => 'Fehler beim Verarbeiten der CSV.'], 500);
         }
     }
 
@@ -101,24 +140,35 @@ class CsvImportController extends AbstractController
         }
 
         $filename = $request->request->get('filename');
-        if (!$filename) {
+        $staged = $request->getSession()->get('csv_import_staged');
+        if (!\is_string($filename) || !\is_array($staged) || ($staged['filename'] ?? null) !== $filename) {
             $this->addFlash('error', 'Keine Datei angegeben.');
 
             return $this->redirectToRoute('app_csv_import');
         }
+        $weg = $this->requestedWeg($staged['weg_id'] ?? null);
+        if (null === $weg) {
+            $this->addFlash('error', 'Die WEG-Zuordnung der CSV fehlt. Bitte Datei erneut hochladen.');
+
+            return $this->redirectToRoute('app_csv_import');
+        }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Write);
 
         try {
+            $path = CsvImportFileLocator::resolve($this->projectDir, $filename);
+            if (!\is_string($staged['sha256'] ?? null)
+                || !hash_equals($staged['sha256'], hash_file('sha256', $path))) {
+                throw new \InvalidArgumentException('CSV-Datei wurde seit der Vorschau geändert.');
+            }
             // Create and save document entity
             $dokument = new Dokument();
-            $dokument->setDateiname($request->request->get('original_name', 'import.csv'));
+            $dokument->setDateiname($staged['original_name']);
             $dokument->setKategorie('bank-statements');
             $dokument->setDateipfad('bank-statements/' . $filename);
-            $dokument->setDategroesse(filesize($this->projectDir . '/data/dokumente/bank-statements/' . $filename));
+            $dokument->setDategroesse(filesize($path));
             $dokument->setUploadDatum(new \DateTime());
             $dokument->setBeschreibung('CSV Import - ' . date('d.m.Y H:i'));
-
-            $this->entityManager->persist($dokument);
-            $this->entityManager->flush();
+            $dokument->setWeg($weg);
 
             // Import transactions
             $options = [
@@ -126,12 +176,15 @@ class CsvImportController extends AbstractController
                 'create_providers' => $request->request->getBoolean('create_providers', true),
             ];
 
-            $result = $parsingService->importTransactions($dokument, $options);
+            $result = $this->entityManager->wrapInTransaction(static function (EntityManagerInterface $manager) use ($dokument, $parsingService, $options): array {
+                $manager->persist($dokument);
+                $result = $parsingService->importTransactions($dokument, $options);
+                $dokument->setBeschreibung($dokument->getBeschreibung() . "\n[Importiert: " . date('d.m.Y H:i') .
+                    " - {$result['imported']} Zahlungen, {$result['skipped']} Duplikate, {$result['newProviders']} neue Dienstleister, {$result['categorized']} kategorisiert]");
 
-            // Update document description with import info
-            $dokument->setBeschreibung($dokument->getBeschreibung() . "\n[Importiert: " . date('d.m.Y H:i') .
-                " - {$result['imported']} Zahlungen, {$result['skipped']} Duplikate, {$result['newProviders']} neue Dienstleister, {$result['categorized']} kategorisiert]");
-            $this->entityManager->flush();
+                return $result;
+            });
+            $request->getSession()->remove('csv_import_staged');
 
             $successMessage = \sprintf(
                 'CSV erfolgreich importiert: %d neue Zahlungen erstellt, %d Duplikate übersprungen, %d neue Dienstleister angelegt.',
@@ -155,9 +208,19 @@ class CsvImportController extends AbstractController
 
             return $this->redirectToRoute('app_zahlung_index');
         } catch (\Exception $e) {
-            $this->addFlash('error', 'Fehler beim Import: ' . $e->getMessage());
+            $this->addFlash('error', 'CSV-Import fehlgeschlagen. Bitte Datei erneut hochladen und Vorschau prüfen.');
 
             return $this->redirectToRoute('app_csv_import');
         }
+    }
+
+    private function requestedWeg(mixed $value): ?Weg
+    {
+        if (!\is_int($value) && !\is_string($value)) {
+            return null;
+        }
+        $id = filter_var($value, \FILTER_VALIDATE_INT);
+
+        return false === $id || $id <= 0 ? null : $this->wegs->find($id);
     }
 }
