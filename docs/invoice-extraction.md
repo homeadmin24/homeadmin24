@@ -211,7 +211,7 @@ For scanned PDFs and complex layouts.
 | Input | Rendered page images (base64) |
 | Output | Structured invoice fields + confidence |
 | Endpoint | `POST /api/invoice-extract` |
-| Debug | `GET /dokument/{id}/docintel-debug` |
+| Debug | `GET /dokument/{id}/docintel-debug` liefert nur den CSRF-Token; `POST` mit `_token` startet die Extraktion |
 
 Flow: PDF pages rendered to images (`PdfRenderService` / `pdftoppm`) -> OCR + layout detection (PaddleOCR) -> Optional LayoutLM -> Normalized fields returned to PHP client.
 

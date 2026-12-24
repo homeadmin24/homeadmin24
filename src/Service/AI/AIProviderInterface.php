@@ -14,8 +14,8 @@ interface AIProviderInterface
     /**
      * Answer a natural language query with provided context.
      *
-     * @param string $query   User question
-     * @param array  $context Financial data context
+     * @param string                  $query   User question
+     * @param array<array-key, mixed> $context Financial data context (legacy, not schema-validated)
      *
      * @throws \RuntimeException if provider is unavailable
      *

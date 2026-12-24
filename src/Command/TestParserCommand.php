@@ -3,6 +3,7 @@
 namespace App\Command;
 
 use App\Repository\DokumentRepository;
+use App\Service\DocumentStoragePath;
 use App\Service\InvoiceProcessingService;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -70,9 +71,14 @@ class TestParserCommand extends Command
         }
 
         // Check if file exists
-        $filePath = $dokument->getAbsoluterPfad();
-        if (!file_exists($filePath)) {
-            $io->error("File not found: $filePath");
+        try {
+            $currentDir = getcwd();
+            if (false === $currentDir) {
+                throw new \RuntimeException('Projektverzeichnis nicht verfügbar.');
+            }
+            $filePath = DocumentStoragePath::requireExistingFile($currentDir, $dokument->getDateipfad());
+        } catch (\InvalidArgumentException|\RuntimeException) {
+            $io->error('Dokumentdatei nicht gefunden oder ungültig.');
 
             return Command::FAILURE;
         }

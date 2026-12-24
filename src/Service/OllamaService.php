@@ -40,14 +40,14 @@ class OllamaService
     /**
      * Suggest Kostenkonto for payment categorization.
      *
-     * @param string $bezeichnung         Payment description
-     * @param string $partner             Partner/service provider name
-     * @param float  $betrag              Amount
-     * @param array  $historicalData      Historical payments for context
-     * @param array  $learningExamples    User corrections to learn from
-     * @param array  $availableKategorien Available cost accounts
+     * @param string                        $bezeichnung         Payment description
+     * @param string                        $partner             Partner/service provider name
+     * @param float                         $betrag              Amount
+     * @param list<array<array-key, mixed>> $historicalData      Historical payments for context
+     * @param list<array<array-key, mixed>> $learningExamples    User corrections to learn from
+     * @param list<array<array-key, mixed>> $availableKategorien Available cost accounts
      *
-     * @return array{kostenkonto: string, confidence: float, reasoning: string}
+     * @return array<array-key, mixed> unvalidated decoded provider payload; consumers must validate fields
      */
     public function suggestKostenkonto(
         string $bezeichnung,
@@ -96,8 +96,7 @@ class OllamaService
             return 200 === $response->getStatusCode();
         } catch (\Exception $e) {
             $this->logger->warning('Ollama not available', [
-                'url' => $this->ollamaUrl,
-                'error' => $e->getMessage(),
+                'exception_class' => $e::class,
             ]);
 
             return false;
@@ -106,6 +105,8 @@ class OllamaService
 
     /**
      * Answer natural language query with context.
+     *
+     * @param array<array-key, mixed> $context
      */
     public function answerQuery(string $query, array $context): string
     {
@@ -167,7 +168,7 @@ class OllamaService
      * @return array{
      *   overall_assessment: string,
      *   confidence: float,
-     *   issues_found: array,
+     *   issues_found: array<array-key, mixed>,
      *   summary: string
      * }
      */
@@ -192,6 +193,8 @@ class OllamaService
 
     /**
      * Core generation method.
+     *
+     * @param array<string, mixed> $options legacy provider options, not a validated canonical schema
      */
     private function generate(
         string $prompt,
@@ -236,17 +239,18 @@ class OllamaService
             return $result;
         } catch (\Exception $e) {
             $this->logger->error('Ollama request failed', [
-                'error' => $e->getMessage(),
+                'exception_class' => $e::class,
                 'model' => $this->model,
-                'url' => $this->ollamaUrl,
             ]);
 
-            throw new \RuntimeException('Ollama request failed: ' . $e->getMessage(), 0, $e);
+            throw new \RuntimeException('Ollama request failed');
         }
     }
 
     /**
      * Extract JSON from LLM response.
+     *
+     * @return array<array-key, mixed> legacy payload, not field-schema validation
      */
     private function extractJson(string $response): array
     {
@@ -267,16 +271,20 @@ class OllamaService
             }
 
             $this->logger->error('Could not extract JSON from Ollama response', [
-                'response' => mb_substr($response, 0, 500),
-                'error' => $e->getMessage(),
+                'response_length' => mb_strlen($response),
+                'exception_class' => $e::class,
             ]);
 
-            throw new \RuntimeException('Could not extract JSON from LLM response: ' . $e->getMessage());
+            throw new \RuntimeException('Could not extract JSON from LLM response.');
         }
     }
 
     /**
      * Build AI prompt for payment categorization.
+     *
+     * @param list<array<array-key, mixed>> $historicalData
+     * @param list<array<array-key, mixed>> $learningExamples
+     * @param list<array<array-key, mixed>> $kategorien
      */
     private function buildCategorizationPrompt(
         string $bezeichnung,
@@ -328,6 +336,7 @@ Antworte NUR mit gültigem JSON in diesem Format:
 PROMPT;
     }
 
+    /** @param list<array<array-key, mixed>> $historicalData */
     private function formatHistoricalData(array $historicalData): string
     {
         if (empty($historicalData)) {
@@ -349,6 +358,7 @@ PROMPT;
         return $str . "\n";
     }
 
+    /** @param list<array<array-key, mixed>> $learningExamples */
     private function formatLearningExamples(array $learningExamples): string
     {
         if (empty($learningExamples)) {
@@ -376,6 +386,7 @@ PROMPT;
         return $str;
     }
 
+    /** @param list<array<array-key, mixed>> $kategorien */
     private function formatKategorien(array $kategorien): string
     {
         if (empty($kategorien)) {
@@ -458,6 +469,7 @@ PROMPT;
     /**
      * Build prompt for natural language query with few-shot learning.
      */
+    /** @param array<array-key, mixed> $context */
     private function buildQueryPrompt(string $query, array $context): string
     {
         $contextStr = json_encode($context, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE);
@@ -526,7 +538,7 @@ PROMPT;
             return $examplesStr;
         } catch (\Exception $e) {
             $this->logger->warning('Failed to load few-shot examples', [
-                'error' => $e->getMessage(),
+                'exception_class' => $e::class,
             ]);
 
             return '';
