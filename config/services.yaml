@@ -58,6 +58,13 @@ services:
         arguments:
             $projectDir: '%kernel.project_dir%'
 
+    App\Accounting\Backfill\LegacyBackfillOperationApplier:
+        alias: App\Service\Accounting\CanonicalLegacyBackfillOperationApplier
+
+    App\Service\Accounting\CanonicalLegacyBackfillOperationApplier:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
     App\Command\LegacyBackfillPreviewCommand:
         arguments:
             $projectDir: '%kernel.project_dir%'
