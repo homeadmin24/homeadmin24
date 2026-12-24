@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Service;
 
 use App\Entity\Kostenkonto;
+use App\Entity\Weg;
 use App\Entity\Zahlung;
 use App\Repository\KategorisierungCorrectionRepository;
 use App\Repository\KostenkontoRepository;
@@ -51,7 +52,7 @@ final class LegacyAiCategorizationContractTest extends TestCase
         );
         $payment = (new Zahlung())->setBezeichnung('Synthetic payment')->setBetrag('-42.10')->setDatum(new \DateTime('2025-01-03'));
 
-        $this->assertFalse($service->kategorisieren($payment), 'Still not fully categorized without a main category.');
+        $this->assertFalse($service->kategorisieren($payment, $this->weg()), 'Still not fully categorized without a main category.');
         $this->assertSame($account, $payment->getKostenkonto());
         $this->assertSame('0.80', $payment->getAiConfidence());
         $this->assertSame('Synthetic suggestion', $payment->getAiReasoning());
@@ -123,7 +124,7 @@ final class LegacyAiCategorizationContractTest extends TestCase
         }
         $method = new \ReflectionMethod($service, 'tryAiCategorization');
 
-        $this->assertSame(null === $expected ? null : $answer, $method->invoke($service, $payment));
+        $this->assertSame(null === $expected ? null : $answer, $method->invoke($service, $payment, $this->weg()));
         $this->assertSame($amount, $payment->getBetrag());
     }
 
@@ -137,5 +138,13 @@ final class LegacyAiCategorizationContractTest extends TestCase
         yield 'invalid not zero' => ['synthetic-invalid', null];
         yield 'nonfinite not forwarded' => ['1e999', null];
         yield 'localized input not guessed' => ['12,34', null];
+    }
+
+    private function weg(): Weg
+    {
+        $weg = $this->createMock(Weg::class);
+        $weg->method('getId')->willReturn(11);
+
+        return $weg;
     }
 }

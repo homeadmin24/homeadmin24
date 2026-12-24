@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Accounting\Value\AccountingPermission;
 use App\Accounting\Value\LegacyWegSource;
 use App\Entity\WegEinheit;
 use App\Repository\DienstleisterRepository;
@@ -168,6 +169,7 @@ class ZahlungController extends AbstractController
             'incomeCount' => $incomeCount,
             'expenseCount' => $expenseCount,
             'hasActiveFilter' => $hasActiveFilter,
+            'canCategorize' => [] !== $membershipAccess->writableWegIds(),
         ]);
     }
 
@@ -178,6 +180,7 @@ class ZahlungController extends AbstractController
         ZahlungKategorisierungService $kategorisierungService,
         EntityManagerInterface $entityManager,
         LegacyWegAccess $wegAccess,
+        WegMembershipAccess $membershipAccess,
     ): Response {
         if (!$this->isCsrfTokenValid('bulk_kategorisieren', $request->request->get('_token'))) {
             $this->addFlash('error', 'Ungültiges CSRF-Token.');
@@ -185,12 +188,17 @@ class ZahlungController extends AbstractController
             return $this->redirectToRoute('app_zahlung_index');
         }
 
-        // Get all uncategorized payments (missing hauptkategorie OR kostenkonto)
-        $zahlungen = $zahlungRepository->findUncategorizedForIds($wegAccess->readableSourceIds(LegacyWegSource::Zahlung));
+        if ([] === $membershipAccess->writableWegIds()) {
+            throw $this->createAccessDeniedException('WEG write access required for bulk categorization');
+        }
+
+        // Get all writable uncategorized payments (missing hauptkategorie OR kostenkonto)
+        $zahlungen = $zahlungRepository->findUncategorizedForIds($wegAccess->writableSourceIds(LegacyWegSource::Zahlung));
 
         $categorized = 0;
         foreach ($zahlungen as $zahlung) {
-            if ($kategorisierungService->kategorisieren($zahlung)) {
+            $weg = $wegAccess->assertAllowed(LegacyWegSource::Zahlung, $zahlung->getId(), AccountingPermission::Write);
+            if ($kategorisierungService->kategorisieren($zahlung, $weg)) {
                 ++$categorized;
             }
         }

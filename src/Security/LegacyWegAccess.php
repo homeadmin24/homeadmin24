@@ -38,7 +38,22 @@ final readonly class LegacyWegAccess
     /** @return list<int> */
     public function readableSourceIds(LegacyWegSource $type): array
     {
-        $wegIds = $this->membershipAccess->readableWegIds();
+        return $this->sourceIdsForWegIds($type, $this->membershipAccess->readableWegIds());
+    }
+
+    /** @return list<int> */
+    public function writableSourceIds(LegacyWegSource $type): array
+    {
+        return $this->sourceIdsForWegIds($type, $this->membershipAccess->writableWegIds());
+    }
+
+    /**
+     * @param list<int> $wegIds
+     *
+     * @return list<int>
+     */
+    private function sourceIdsForWegIds(LegacyWegSource $type, array $wegIds): array
+    {
         if ([] === $wegIds) {
             return [];
         }

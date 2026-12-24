@@ -141,7 +141,7 @@ class BankStatementParsingService
                 $zahlung = $this->createZahlung($transaction, $dienstleister);
 
                 // Auto-categorize
-                if ($this->kategorisierungService->kategorisieren($zahlung)) {
+                if ($this->kategorisierungService->kategorisieren($zahlung, $weg)) {
                     ++$categorized;
                     error_log('Auto-categorized payment');
                 }

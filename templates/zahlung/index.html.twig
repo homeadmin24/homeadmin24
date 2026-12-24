@@ -34,6 +34,7 @@
                            title="CSV-Kontoauszug hochladen und automatisch Zahlungen erstellen">
                             <i class="fas fa-file-csv mr-2"></i>Kontoauszug importieren
                         </a>
+                        {% if canCategorize %}
                         <form method="POST" action="{{ path('app_zahlung_bulk_kategorisieren') }}" style="display: inline;">
                             <input type="hidden" name="_token" value="{{ csrf_token('bulk_kategorisieren') }}">
                             <button type="submit"
@@ -43,6 +44,7 @@
                                 <i class="fas fa-magic mr-2"></i>Auto-Kategorisieren
                             </button>
                         </form>
+                        {% endif %}
                         <button
                                 data-action="zahlung#showCreateForm"
                                 class="text-white bg-blue-700 hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300 font-medium rounded-lg text-sm px-5 py-2.5 dark:bg-blue-600 dark:hover:bg-blue-700 dark:focus:ring-blue-800">

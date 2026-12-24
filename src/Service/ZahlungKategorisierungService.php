@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Accounting\Value\LegacyWegSource;
+use App\Entity\LegacyWegAssignment;
+use App\Entity\Weg;
 use App\Entity\Zahlung;
 use App\Entity\Zahlungskategorie;
 use App\Repository\KategorisierungCorrectionRepository;
@@ -35,9 +38,16 @@ class ZahlungKategorisierungService
     /**
      * Attempt to auto-categorize a payment based on bezeichnung and dienstleister.
      * Returns true if categorization was successful, false otherwise.
+     *
+     * The WEG is explicit because a payment has no WEG of its own and is not yet
+     * assigned during CSV import. Units and AI context stay inside this WEG.
      */
-    public function kategorisieren(Zahlung $zahlung): bool
+    public function kategorisieren(Zahlung $zahlung, Weg $weg): bool
     {
+        if (null === $weg->getId()) {
+            throw new \InvalidArgumentException('Persisted WEG required for payment categorization');
+        }
+
         // Skip if already fully categorized (both fields set)
         if (null !== $zahlung->getHauptkategorie() && null !== $zahlung->getKostenkonto()) {
             return false;
@@ -66,7 +76,7 @@ class ZahlungKategorisierungService
         if (!$kostenkonto && $this->aiEnabled && $this->ollamaService->isEnabled()) {
             $this->logger->info('Pattern matching failed, trying AI categorization');
 
-            $aiResult = $this->tryAiCategorization($zahlung);
+            $aiResult = $this->tryAiCategorization($zahlung, $weg);
 
             if (null !== $aiResult) {
                 $kostenkonto = $this->kostenkontoRepository->findOneBy(['nummer' => $aiResult['kostenkonto']]);
@@ -102,7 +112,7 @@ class ZahlungKategorisierungService
 
         // Auto-assign eigentuemer for Hausgeld payments
         if ($kategorie && Zahlungskategorie::NAME_HAUSGELD_ZAHLUNG === $kategorie->getName() && $dienstleister && !$zahlung->getEigentuemer()) {
-            $eigentuemer = $this->findEigentuemer($dienstleister->getBezeichnung());
+            $eigentuemer = $this->findEigentuemer($dienstleister->getBezeichnung(), $weg);
             if ($eigentuemer) {
                 $zahlung->setEigentuemer($eigentuemer);
             }
@@ -406,13 +416,13 @@ class ZahlungKategorisierungService
     }
 
     /**
-     * Find WegEinheit (property owner) by dienstleister name.
+     * Find WegEinheit (property owner) of the given WEG by dienstleister name.
      * Matches dienstleister name against miteigentuemer field using fuzzy matching.
      */
-    private function findEigentuemer(string $dienstleisterName): ?\App\Entity\WegEinheit
+    private function findEigentuemer(string $dienstleisterName, Weg $weg): ?\App\Entity\WegEinheit
     {
         $wegEinheitRepository = $this->entityManager->getRepository(\App\Entity\WegEinheit::class);
-        $allEinheiten = $wegEinheitRepository->findAll();
+        $allEinheiten = $wegEinheitRepository->findBy(['weg' => $weg]);
 
         $normalizedDienstleister = $this->normalizeString($dienstleisterName);
 
@@ -500,7 +510,7 @@ class ZahlungKategorisierungService
      *
      * @return list<array{bezeichnung: string|null, partner: string|null, betrag: string|null, kostenkonto: string|null, kostenkonto_name: string|null, date: string|null}>
      */
-    private function getHistoricalPayments(Zahlung $zahlung): array
+    private function getHistoricalPayments(Zahlung $zahlung, Weg $weg): array
     {
         $partner = $zahlung->getBuchungspartner();
         if (!$partner) {
@@ -513,9 +523,12 @@ class ZahlungKategorisierungService
             ->andWhere('z.kostenkonto IS NOT NULL')
             ->andWhere('z.valuta >= :since')
             ->andWhere('z.id != :currentId')
+            ->andWhere('z.id IN (SELECT tenant.sourceId FROM ' . LegacyWegAssignment::class . ' tenant WHERE tenant.sourceType = :tenantSource AND tenant.weg = :tenantWeg)')
             ->setParameter('partner', '%' . $partner . '%')
             ->setParameter('since', new \DateTime('-12 months'))
             ->setParameter('currentId', $zahlung->getId() ?? 0)
+            ->setParameter('tenantSource', LegacyWegSource::Zahlung)
+            ->setParameter('tenantWeg', $weg)
             ->orderBy('z.valuta', 'DESC')
             ->setMaxResults(5);
 
@@ -541,7 +554,7 @@ class ZahlungKategorisierungService
      *
      * @return list<array{bezeichnung: string, partner: string|null, betrag: string, suggested_kostenkonto: string|null, actual_kostenkonto: string|null, actual_kostenkonto_name: string|null, correction_type: string}>
      */
-    private function getLearningExamples(Zahlung $zahlung): array
+    private function getLearningExamples(Zahlung $zahlung, Weg $weg): array
     {
         $partner = $zahlung->getBuchungspartner();
         if (!$partner) {
@@ -549,7 +562,7 @@ class ZahlungKategorisierungService
         }
 
         // Find corrections for similar payments
-        $corrections = $this->correctionRepository->findByPartnerPattern($partner, 5);
+        $corrections = $this->correctionRepository->findByPartnerPattern($weg, $partner, 5);
 
         $learningExamples = [];
         foreach ($corrections as $correction) {
@@ -572,7 +585,7 @@ class ZahlungKategorisierungService
      *
      * @return array{kostenkonto: string, confidence: float, reasoning: string}|null
      */
-    private function tryAiCategorization(Zahlung $zahlung): ?array
+    private function tryAiCategorization(Zahlung $zahlung, Weg $weg): ?array
     {
         $amount = $zahlung->getBetrag();
         if (null === $amount || !is_numeric($amount) || !is_finite((float) $amount)) {
@@ -592,8 +605,8 @@ class ZahlungKategorisierungService
             }
 
             // Get historical context and learning examples
-            $historicalData = $this->getHistoricalPayments($zahlung);
-            $learningExamples = $this->getLearningExamples($zahlung);
+            $historicalData = $this->getHistoricalPayments($zahlung, $weg);
+            $learningExamples = $this->getLearningExamples($zahlung, $weg);
 
             // Call AI service
             $result = $this->ollamaService->suggestKostenkonto(
