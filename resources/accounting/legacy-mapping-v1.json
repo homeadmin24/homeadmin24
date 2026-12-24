@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "rules": {
+    "invoice": "Create a proposed AccountingEntry and explicit invoice position link only after a reviewed target mapping. amount_basis must be invoice_total; the amount and booking date must match the source.",
+    "payment": "Either map the payment source to an explicitly reviewed existing entry (target_entry_id and expected_target_revision; no duplicate entry), or create a proposed entry using an explicit bank_movement or cost_from_bank_movement amount_basis. Never invent a bank account, transaction, allocation, or settlement confirmation from a legacy payment.",
+    "document": "Preserve existing bytes as a DocumentVersion and attach EvidenceReference only when the direct WEG relation, target entry, target revision, evidence field, and version are explicit and the source file exists. Do not extract values during backfill."
+  },
+  "approved_operation_fields": {
+    "entry": ["amount_minor_units", "amount_basis", "category", "entry_type", "booking_date", "service_start", "service_end", "confidence_basis_points"],
+    "invoice": ["invoice_position_key", "invoice_link_role", "invoice_allocated_minor_units"],
+    "payment_existing_target": ["target_entry_id", "expected_target_revision"],
+    "document": ["target_entry_id", "expected_target_revision", "document_version", "field"]
+  },
+  "limits": [
+    "Never infer a WEG from an owner name, bank reference, invoice text, or amount.",
+    "Never treat the legacy outstanding flag as authoritative settlement status.",
+    "Never import simulations as canonical payments.",
+    "Never infer confidence or an accounting category from this mapping card.",
+    "Preserve the source booking date. A foreign-year payment is accepted only when its explicit assigned year matches the selected period year.",
+    "Entry creation always uses proposed review status; settlement allocation confirmation is a separate human review."
+  ]
+}
