@@ -15,7 +15,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'kategorisierung_correction')]
 #[ORM\Index(name: 'IDX_KAT_CORR_ZAHLUNG', columns: ['zahlung_id'])]
 #[ORM\Index(name: 'IDX_KAT_CORR_CREATED_AT', columns: ['created_at'])]
-#[ORM\Index(name: 'IDX_KAT_CORR_PARTNER', columns: ['zahlung_partner'])]
+#[ORM\Index(name: 'IDX_KAT_CORR_PARTNER', columns: ['zahlung_partner'], options: ['lengths' => [100]])]
 class KategorisierungCorrection
 {
     #[ORM\Id]
@@ -44,13 +44,13 @@ class KategorisierungCorrection
     #[ORM\Column(type: 'decimal', precision: 3, scale: 2, nullable: true)]
     private ?string $suggestedConfidence = null;
 
-    #[ORM\Column(type: 'text', nullable: true)]
+    #[ORM\Column(type: 'text', length: 65535, nullable: true)]
     private ?string $suggestedReasoning = null;
 
     #[ORM\Column(type: 'string', length: 50)]
     private string $correctionType; // pattern_failed, ai_failed, user_override
 
-    #[ORM\Column(type: 'string', length: 50)]
+    #[ORM\Column(type: 'string', length: 50, options: ['default' => 'manual_edit'])]
     private string $correctionSource = 'manual_edit'; // manual_edit, bulk_review, import
 
     #[ORM\Column(type: 'string', length: 255)]

@@ -53,6 +53,7 @@ class Dokument
     #[ORM\ManyToOne]
     private ?Weg $weg = null;
 
+    /** @var array<array-key, mixed>|null */
     #[ORM\Column(type: Types::JSON, nullable: true)]
     private ?array $hgaData = null;
 
@@ -255,11 +256,13 @@ class Dokument
         return 'hausgeldabrechnung' === $this->kategorie;
     }
 
+    /** @return array<array-key, mixed>|null */
     public function getHgaData(): ?array
     {
         return $this->hgaData;
     }
 
+    /** @param array<array-key, mixed>|null $hgaData */
     public function setHgaData(?array $hgaData): static
     {
         $this->hgaData = $hgaData;

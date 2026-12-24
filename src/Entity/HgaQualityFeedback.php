@@ -7,6 +7,10 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: HgaQualityFeedbackRepository::class)]
+#[ORM\Index(name: 'IDX_HGA_FEEDBACK_PROVIDER', columns: ['ai_provider'])]
+#[ORM\Index(name: 'IDX_HGA_FEEDBACK_TYPE', columns: ['user_feedback_type'])]
+#[ORM\Index(name: 'IDX_HGA_FEEDBACK_IMPLEMENTED', columns: ['implemented'])]
+#[ORM\Index(name: 'IDX_HGA_FEEDBACK_CREATED', columns: ['created_at'])]
 class HgaQualityFeedback
 {
     #[ORM\Id]
@@ -15,19 +19,20 @@ class HgaQualityFeedback
     private ?int $id = null;
 
     #[ORM\ManyToOne]
-    #[ORM\JoinColumn(nullable: false)]
+    #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?Dokument $dokument = null;
 
     #[ORM\Column]
     private ?int $year = null;
 
     #[ORM\ManyToOne]
-    #[ORM\JoinColumn(nullable: false)]
+    #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?WegEinheit $einheit = null;
 
     #[ORM\Column(length: 20)]
     private ?string $aiProvider = null;
 
+    /** @var array<array-key, mixed>|null */
     #[ORM\Column(type: Types::JSON, nullable: true)]
     private ?array $aiResult = null;
 
@@ -104,11 +109,13 @@ class HgaQualityFeedback
         return $this;
     }
 
+    /** @return array<array-key, mixed>|null */
     public function getAiResult(): ?array
     {
         return $this->aiResult;
     }
 
+    /** @param array<array-key, mixed>|null $aiResult */
     public function setAiResult(?array $aiResult): static
     {
         $this->aiResult = $aiResult;
