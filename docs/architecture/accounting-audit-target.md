@@ -6,6 +6,8 @@ Konzeptstand 2026-10-09, keine Implementierungsfreigabe. Ergänzt [Bestandsaufna
 
 [Zeichnung als skalierbare SVG öffnen](accounting-audit-target.svg).
 
+Die private Entwicklerablage ist im [lokalen Ablagevertrag](local-data-layout.md) beschrieben: `homeadmin24-local/` hält private Quellen, Sicherungen und Evaluationsdaten außerhalb der Repositories. Sie ersetzt keine fachlichen Modelle oder Datenbank.
+
 Die beiden Workflows nutzen dieselben Prüfverträge. Beim Erstellen erzeugt der Statement Builder zunächst einen unveränderlichen Entwurf. Der Self Audit prüft genau diesen Entwurf; erst nach erfolgreicher Freigabeprüfung wird daraus die Jahresabrechnung als PDF. Bei fremden Abrechnungen prüft die Engine ein separates Kandidatenmodell, ohne dessen Werte automatisch in die eigene Buchhaltung zu übernehmen.
 
 Governance entsteht aus WEG-Dokumenten und menschlicher Bestätigung. Allgemeines Rechtswissen kommt aus einem fest versionierten `weg-knowledge`-Release. Diese Modelle entstehen nicht aus dem Accounting Model. Bestätigte Governance steuert sowohl die Verteilung als auch den Sollvergleich im Audit. Anwendbarkeit und Konflikte zwischen Regeln bleiben ausdrücklich zu prüfen; ein ungeklärter Pflichtcheck ist kein PASS.

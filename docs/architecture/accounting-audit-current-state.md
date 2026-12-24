@@ -10,7 +10,7 @@ Tabellenaussagen beschreiben ORM und versionierte Migrationen, **nicht** ein ver
 
 Weitere Ergebnisse: [ADR-Index](adr/README.md), [Implementierungsplan Phase 1/2](accounting-audit-phase-1-2-plan.md).
 
-Nachtrag 2026-10-09: Auf Benutzerwunsch wurden vier reale lokale HGA-Previews 2025 als **Git-ignorierte private** Ergebnisbaseline unter `data/private-regression/` gesichert. Dazu wurden lokale Finanzdaten schreibfrei gelesen; sie wurden nicht in diese Dokumentation oder öffentliche Tests übernommen. Capture-/Vergleichsvertrag siehe Ergänzung im Implementierungsplan. Die folgenden Analyse-/Testaussagen beschreiben weiterhin den Stand vom 2026-10-08.
+Nachtrag 2026-10-09: Auf Benutzerwunsch wurden vier reale lokale HGA-Previews 2025 als private Ergebnisbaseline gesichert. Ursprünglich `data/private-regression/`, jetzt außerhalb des Repositories unter `../homeadmin24-local/evaluation/regression/` (Originalbytes und Vier-Einheiten-Parität nach Verschieben bestätigt). Dazu wurden lokale Finanzdaten schreibfrei gelesen; sie wurden nicht in diese Dokumentation oder öffentliche Tests übernommen. Capture-/Vergleichsvertrag siehe Ergänzung im Implementierungsplan und [Ablagevertrag](local-data-layout.md). Die folgenden Analyse-/Testaussagen beschreiben weiterhin den Stand vom 2026-10-08.
 
 ## Wichtigste Ergebnisse
 

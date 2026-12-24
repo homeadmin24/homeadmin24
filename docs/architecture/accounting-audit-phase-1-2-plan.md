@@ -1,6 +1,11 @@
 # Implementierungsplan Phase 1 und Phase 2
 
-Stand: 2026-10-08. **Vorschlag zur Freigabe; nicht begonnen.** Grundlage: [Bestandsaufnahme](accounting-audit-current-state.md) und [sieben ADR-Entwürfe](adr/README.md). Jedes unten genannte Ticket ist ein eigener kleiner PR-/Commit-Kandidat. Phase 3–14 wird hier nur über Schnittstellen vorbereitet.
+Planstand: 2026-10-08; Umsetzung begonnen. Der aktuelle Nachweis und die noch
+offenen H2.6-Abnahmepunkte stehen im [Phase-2-Status](accounting-phase-2-status.md).
+Grundlage: [Bestandsaufnahme](accounting-audit-current-state.md) und
+[sieben ADR-Entwürfe](adr/README.md). Jedes unten genannte Ticket ist ein
+eigener kleiner PR-/Commit-Kandidat. Phase 3–14 wird hier nur über
+Schnittstellen vorbereitet.
 
 Langfristiges Zielbild: [Architekturzeichnung mit beiden Workflows](accounting-audit-target.md) · [SVG](accounting-audit-target.svg). Die Zeichnung zeigt insbesondere den Self Audit vor der PDF-Freigabe.
 
@@ -14,7 +19,7 @@ Der Masterplan nennt vier Phase-2-Haupttickets. Deren Umsetzung wird kleinteilig
 
 Auf ausdrücklichen Benutzerwunsch wurden die lokalen Eigentümer-Previews für 2025, Einheiten `0001`, `0002`, `0003`, `0004`, als private Vergleichsfixtures gesichert. Ziel: dieselben Ergebnisse nach der schrittweisen Migration, ohne stillschweigende fachliche Änderungen. Dies ergänzt Phase 0; es startet keine Phase-1/2-Implementierung.
 
-Lokaler Speicherort: `data/private-regression/hga-2025-baseline-20261009/`. Anleitung und lokale Hilfsskripte liegen unter `data/private-regression/`. Der gesamte Pfad fällt unter die bestehende Git-Ignore-Regel `data/`; Fixtures einschließlich PDFs, JSON und Eingabedaten dürfen nicht committed oder mit `git add -f` hinzugefügt werden. Der Plan enthält nur diese Referenz und keine Finanz-/Personendaten. Eine Sicherung außerhalb dieses Rechners muss ebenfalls privat erfolgen.
+Aktueller lokaler Speicherort: `../homeadmin24-local/evaluation/regression/hga-2025-baseline-20261009/`. Anleitung und private Hilfsskripte liegen daneben. Ursprünglich `data/private-regression/`; Migration auf Benutzerfreigabe mit identischen Snapshot-Bytes und bestätigter Vier-Einheiten-Parität. Der Bereich liegt außerhalb aller Repositories und hat eine vollständig ausschließende .gitignore. Fixtures einschließlich PDFs, JSON und Eingabedaten dürfen nicht committed oder mit `git add -f` hinzugefügt werden. Der Plan enthält nur diese Referenz und keine Finanz-/Personendaten. Eine Sicherung außerhalb dieses Rechners muss ebenfalls privat erfolgen.
 
 Gesichert je Einheit: Preview-HTML, PDF, strukturiertes Berechnungsergebnis, Tabellenzellen und sichtbarer Text. Ein privater Input-Snapshot hält die zugrunde liegenden Finanzdatensätze fest; Manifest und Hashes dokumentieren Zeitpunkt, Quellcode, URLs und Integrität. Die loginpflichtigen URLs wurden über den bestehenden lokalen Preview-Controller gerendert, dessen Ausgabe gegen dieselben HgaService-/Twig-Ergebnisse geprüft wurde. Keine Änderung von Authentifizierung, Produktionslogik oder Datenbank. Der Input-Snapshot ist kein vollständiges DB-Backup; spätere Replay-Tests benötigen einen expliziten Import in eine isolierte lokale Testdatenbank.
 
@@ -27,7 +32,7 @@ Verbindliche zusätzliche Abnahme für H2.6 und später H9.1–H9.3:
 - Abweichungen blockieren die Umschaltung, bis Ursache und Änderung ausdrücklich geprüft/akzeptiert sind. Bekannte Bestandsfehler werden nicht durch Aktualisieren der Goldens verdeckt; rechtliche/mathematische Korrektheit und Legacy-Parität sind getrennte Nachweise.
 - Private Fixtures ergänzen synthetische CI-Tests ausschließlich lokal. Kein Upload ins Knowledge-Repository, keine öffentlichen CI-Artefakte und keine Providerweitergabe.
 
-Lokaler Integritätscheck: `node data/private-regression/compare-hga.cjs hga-2025-baseline-20261009`. Vergleich nach neuem Capture: denselben Aufruf um den Kandidatenverzeichnisnamen ergänzen. Die private README beschreibt Capture und Vergleich; die Hilfsskripte sind ebenfalls Git-ignoriert.
+Lokaler Integritätscheck aus dem App-Repository: `node ../homeadmin24-local/evaluation/regression/compare-hga.cjs hga-2025-baseline-20261009`. Vergleich um `hga-2025-verification-20261009` oder einen neuen Kandidaten ergänzen. Die private README beschreibt HOMEADMIN24_LOCAL_DIR, HOMEADMIN24_APP_DIR und explizite begrenzte Docker-Mounts; Hilfsskripte bleiben außerhalb Git. Beide eingefrorenen Snapshots einschließlich Manifest blieben beim Verschieben unverändert; der Migrationsnachweis liegt privat daneben. Kein neuer Capture oder DB-Replay als Teil der Verschiebung.
 
 Verifiziert am 2026-10-09: unabhängiger zweiter Capture `hga-2025-verification-20261009` stimmt für alle vier Einheiten bei Inputs, strukturierten Reports, Tabellen und sichtbaren Texten überein. Alle SHA-256-Prüfungen bestanden; vier PDFs mit jeweils neun Seiten erstellt. Private Artefakte sind untracked und durch Git ignoriert. Dieser Test belegt die reproduzierbare Ausgangsbaseline, noch keine Parität einer zukünftigen Implementierung.
 
@@ -77,7 +82,7 @@ Nicht passende Gates werden ausdrücklich als nicht anwendbar dokumentiert (Know
 
 ### B0.2 – Reproduzierbare Migrationsbaseline
 
-- Scope: versionierte Migrationen gegen aktuelles ORM vergleichen; fehlende `umlageschluessel_einheit`, `weg_einheit.mieter`, `rechnung.information` und weitere tatsächlich bestätigte Abweichungen in neuen, expliziten Korrekturmigrationen behandeln.
+- Scope: versionierte Migrationen gegen aktuelles ORM vergleichen; fehlende `umlageschluessel_einheit`, `weg_einheit.mieter`, abweichender Typ/Nullable-Vertrag von `rechnung.information` und weitere tatsächlich bestätigte Abweichungen in neuen, expliziten Korrekturmigrationen behandeln. `rechnung.information` ist im Initialschema bereits vorhanden; kein blindes ADD COLUMN.
 - Tests: leeres MySQL-Testschema, aus Migrationen entstandener Vorzustand und synthetische bereits per Schema-Update ergänzte Installation. Vorhandene Daten/IDs erhalten; keine erneute historische Drop-/Merge-Ausführung.
 - Acceptance: dokumentierter Upgradepfad und Schema-Validierung; schreibfreie Bestandsprüfung und erforderliche Preflightbedingungen; Schema-Update vs. Migrationsdeploy in eigenem kleinen Folge-PR vereinheitlichen.
 - Abhängigkeit: B0.1; reale Schema-/Migrationsmetadaten später lesend prüfen. Produktionsdaten bleiben außerhalb Fixtures.
