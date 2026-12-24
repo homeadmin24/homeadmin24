@@ -45,6 +45,11 @@ services:
     App\Service\Hga\CalculationInterface:
         alias: App\Service\Hga\Calculation\DistributionService
 
+    App\Accounting\Value\CanonicalAccountingPeriodReadiness: ~
+
+    App\Accounting\Value\AccountingPeriodReadiness:
+        alias: App\Accounting\Value\CanonicalAccountingPeriodReadiness
+
         
     App\Service\Hga\Configuration\HgaConfiguration: ~
     App\Service\Hga\ConfigurationInterface:
