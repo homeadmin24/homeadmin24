@@ -54,6 +54,10 @@ services:
         arguments:
             $projectDir: '%kernel.project_dir%'
 
+    App\Service\Accounting\CanonicalHgaReportService:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
     App\Service\Accounting\DocumentVersionService:
         arguments:
             $projectDir: '%kernel.project_dir%'

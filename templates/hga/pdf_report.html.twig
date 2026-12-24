@@ -510,9 +510,17 @@
             letter-spacing: 0.6px;
         }
 
+        {% if accountingDraft|default(false) and renderer|default('') == 'chrome' %}
+        .footer { display: none; }
+        {% endif %}
     </style>
 </head>
 <body class="{{ previewMode|default(false) ? 'preview' : '' }}">
+{% if accountingDraft|default(false) %}
+    <aside style="border: 1px solid #777; padding: 10px; margin-bottom: 16px;">
+        <strong>Accounting-Entwurf</strong> · Referenzfreigabe und dokumentierte Prüfpunkte sind noch offen.
+    </aside>
+{% endif %}
     {% if previewMode|default(false) %}
     <!-- Page Footer (preview only) -->
     <div class="footer"></div>
