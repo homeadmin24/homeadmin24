@@ -1,44 +1,28 @@
-#!/bin/bash
-
-# homeadmin24 Database Backup Script
-# Usage: ./bin/backup_db.sh [description]
-# Example: ./bin/backup_db.sh before_migration
-
-set -e
-
-BACKUP_DIR="$(dirname "$0")/../backup"
-mkdir -p "$BACKUP_DIR"
-
-TIMESTAMP=$(date '+%Y%m%d_%H%M%S')
-DESCRIPTION=${1:-"manual"}
-FILENAME="backup_${TIMESTAMP}_${DESCRIPTION}.sql"
-FILEPATH="${BACKUP_DIR}/${FILENAME}"
-
-echo "🔄 Creating database backup..."
-echo "📁 File: ${FILENAME}"
-
-docker compose exec -T mysql mysqldump -uroot -prootpassword \
+#!/usr/bin/env bash
+# Host-side backup; existing optional description argument is preserved.
+set -euo pipefail
+umask 077
+app_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+source "$app_dir/bin/lib/backup-path.sh"
+description="${1-manual}"
+[[ "$description" =~ ^[A-Za-z0-9][A-Za-z0-9._\ -]*$ ]] || {
+    printf 'Description must be a filename label, not a path.\n' >&2; exit 1;
+}
+resolve_backup_directory
+filename="backup_$(date '+%Y%m%d_%H%M%S')_${description}.sql"
+filepath="$backup_dir/$filename"
+[[ ! -e "$filepath" && ! -L "$filepath" ]] || { printf 'Refusing to overwrite backup.\n' >&2; exit 1; }
+temporary_backup="$(mktemp "$backup_dir/.pending-backup.XXXXXXXX")"
+trap 'rm -f -- "$temporary_backup"' EXIT
+printf 'Creating database backup...\n'
+if ! docker compose --project-directory "$app_dir" exec -T mysql mysqldump -uroot -prootpassword \
     --set-gtid-purged=OFF \
-    --ignore-table=homeadmin24.doctrine_migration_versions \
     --routines --triggers --single-transaction \
-    homeadmin24 2>/dev/null > "$FILEPATH"
-
-if [ -f "$FILEPATH" ] && [ -s "$FILEPATH" ]; then
-    SIZE=$(wc -c < "$FILEPATH")
-    if [ $SIZE -ge 1048576 ]; then
-        SIZE_FORMATTED="$(awk "BEGIN {printf \"%.2f MB\", $SIZE/1048576}")"
-    elif [ $SIZE -ge 1024 ]; then
-        SIZE_FORMATTED="$(awk "BEGIN {printf \"%.2f KB\", $SIZE/1024}")"
-    else
-        SIZE_FORMATTED="${SIZE} B"
-    fi
-
-    echo "✅ Backup created successfully!"
-    echo "📊 Size: ${SIZE_FORMATTED}"
-    echo "💾 Saved to: ${FILEPATH}"
-    echo ""
-    echo "🔧 To restore: ./bin/restore_db.sh ${FILEPATH}"
-else
-    echo "❌ Backup failed!"
-    exit 1
+    homeadmin24 > "$temporary_backup"; then
+    printf 'Backup failed; no completed SQL file published.\n' >&2; exit 1;
 fi
+[[ -s "$temporary_backup" ]] || { printf 'Empty backup refused.\n' >&2; exit 1; }
+# Atomic publication cannot overwrite another file; temp is on the same filesystem.
+ln -- "$temporary_backup" "$filepath"
+printf 'Backup saved: %s\nBytes: %s\n' "$filepath" "$(wc -c < "$filepath")"
+printf 'Restore with: bash %q %q\n' "$app_dir/bin/restore_db.sh" "$filepath"
