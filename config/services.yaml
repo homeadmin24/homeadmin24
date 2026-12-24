@@ -50,6 +50,14 @@ services:
     App\Accounting\Value\AccountingPeriodReadiness:
         alias: App\Accounting\Value\CanonicalAccountingPeriodReadiness
 
+    App\Service\Accounting\DocumentVersionStorage:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
+    App\Service\Accounting\DocumentVersionService:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
         
     App\Service\Hga\Configuration\HgaConfiguration: ~
     App\Service\Hga\ConfigurationInterface:
