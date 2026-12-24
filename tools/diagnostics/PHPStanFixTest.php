@@ -9,15 +9,18 @@ use PHPUnit\Framework\TestCase;
 /**
  * Test to systematically fix all remaining PHPStan errors.
  *
- * This test runs PHPStan and provides actionable fixes for each error type.
+ * Explicit diagnostic only, outside the normal PHPUnit suite.
+ * The separate quality runner enforces the real PHPStan exit status.
  */
 class PHPStanFixTest extends TestCase
 {
-    private const PHPSTAN_CMD = 'composer phpstan 2>&1';
-
     public function testPHPStanErrorAnalysis(): void
     {
-        $output = shell_exec(self::PHPSTAN_CMD);
+        $command = escapeshellarg(\PHP_BINARY) . ' '
+            . escapeshellarg(__DIR__ . '/../../vendor/bin/phpstan')
+            . ' analyse --configuration=' . escapeshellarg(__DIR__ . '/../../phpstan.dist.neon')
+            . ' --debug --no-progress --memory-limit=512M 2>&1';
+        $output = shell_exec($command);
         $this->assertNotNull($output, 'PHPStan should produce output');
 
         // Extract error count
