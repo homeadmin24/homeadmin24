@@ -8,7 +8,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Add ai_query_response table for storing AI responses
+ * Add ai_query_response table for storing AI responses.
  */
 final class Version20251201180000_AddAiQueryResponse extends AbstractMigration
 {

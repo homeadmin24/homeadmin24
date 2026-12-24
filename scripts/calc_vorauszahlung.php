@@ -1,8 +1,5 @@
 <?php
 
-use Symfony\Component\Console\Input\ArrayInput;
-use Symfony\Component\Console\Output\BufferedOutput;
-
 require __DIR__ . '/../vendor/autoload.php';
 
 $kernel = new App\Kernel('dev', true);

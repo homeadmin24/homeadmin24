@@ -44,7 +44,7 @@ final class Version20260216_SimplifyRolesAndUserMgmt extends AbstractMigration
     public function down(Schema $schema): void
     {
         // Recreate role table
-        $this->addSql("
+        $this->addSql('
             CREATE TABLE role (
                 id INT AUTO_INCREMENT NOT NULL,
                 name VARCHAR(50) NOT NULL,
@@ -55,10 +55,10 @@ final class Version20260216_SimplifyRolesAndUserMgmt extends AbstractMigration
                 UNIQUE INDEX UNIQ_57698A6A5E237E06 (name),
                 PRIMARY KEY(id)
             ) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB
-        ");
+        ');
 
         // Recreate user_role junction table
-        $this->addSql("
+        $this->addSql('
             CREATE TABLE user_role (
                 user_id INT NOT NULL,
                 role_id INT NOT NULL,
@@ -68,7 +68,7 @@ final class Version20260216_SimplifyRolesAndUserMgmt extends AbstractMigration
                 CONSTRAINT FK_2DE8C6A3A76ED395 FOREIGN KEY (user_id) REFERENCES user (id) ON DELETE CASCADE,
                 CONSTRAINT FK_2DE8C6A3D60322AC FOREIGN KEY (role_id) REFERENCES role (id) ON DELETE CASCADE
             ) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB
-        ");
+        ');
 
         // Re-add last_login column
         $this->addSql('ALTER TABLE user ADD last_login DATETIME DEFAULT NULL');
