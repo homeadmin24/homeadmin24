@@ -58,6 +58,9 @@ services:
         arguments:
             $projectDir: '%kernel.project_dir%'
 
+    App\Command\LegacyBackfillPreviewCommand:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
         
     App\Service\Hga\Configuration\HgaConfiguration: ~
     App\Service\Hga\ConfigurationInterface:
