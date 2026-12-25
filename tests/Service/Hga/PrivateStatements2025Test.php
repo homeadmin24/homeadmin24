@@ -22,13 +22,14 @@ use Symfony\Bundle\SecurityBundle\Security;
 use Twig\Environment;
 
 /**
- * Calculates all statements for 2025 from frozen private data and compares every amount with the
- * statements sent to the owners. Real data stays outside the repository, so the test is skipped
+ * Calculates all statements for 2025 from frozen private data and compares every amount and every
+ * other printed word, including the distribution keys, with the statements sent to the owners. Real data stays outside the repository, so the test is skipped
  * where it is missing. It runs on an in-memory database and never touches the local one.
  */
 final class PrivateStatements2025Test extends KernelTestCase
 {
     private const SNAPSHOT = '/evaluation/regression/hga-2025-sent-20260429';
+    private const DRAFT_NOTICE = ['Accounting-Entwurf', '·', 'Referenzfreigabe', 'und', 'dokumentierte', 'Prüfpunkte', 'sind', 'noch', 'offen.'];
     private const TEMPLATES = ['eigentuemer' => 'hga/pdf_report.html.twig', 'mieter' => 'hga/pdf_report_mieter.html.twig'];
 
     /**
@@ -38,7 +39,7 @@ final class PrivateStatements2025Test extends KernelTestCase
      *
      * @preserveGlobalState disabled
      */
-    public function testEveryAmountMatchesTheSentStatements(): void
+    public function testEveryAmountAndTextMatchesTheSentStatements(): void
     {
         $directory = $this->snapshotDirectory();
         $this->useInMemoryDatabase();
@@ -52,7 +53,7 @@ final class PrivateStatements2025Test extends KernelTestCase
         self::assertInstanceOf(HgaServiceInterface::class, $hga);
         self::assertInstanceOf(Environment::class, $twig);
 
-        $actual = [];
+        $actual = $words = [];
         foreach ($manager->getRepository(WegEinheit::class)->findBy([], ['nummer' => 'ASC']) as $unit) {
             foreach (self::TEMPLATES as $type => $template) {
                 $html = $twig->render($template, [
@@ -61,6 +62,7 @@ final class PrivateStatements2025Test extends KernelTestCase
                     'renderer' => 'chrome',
                 ]);
                 $actual[$unit->getNummer() . '_' . $type] = $this->amounts($html);
+                $words[$unit->getNummer() . '_' . $type] = $this->words($html);
             }
         }
 
@@ -75,6 +77,7 @@ final class PrivateStatements2025Test extends KernelTestCase
             }
         }
         self::assertSame([], $differences, implode("\n", $differences));
+        $this->assertSameWords($this->json($directory . '/texts.private.json'), $words);
     }
 
     /**
@@ -94,13 +97,15 @@ final class PrivateStatements2025Test extends KernelTestCase
         self::assertInstanceOf(Environment::class, $twig);
 
         $expected = $this->json($directory . '/amounts.private.json');
-        $actual = [];
+        $actual = $words = [];
         $differences = [];
         $tables = $this->json($directory . '/data.private.json');
         foreach (self::TEMPLATES as $type => $template) {
             foreach ($this->preview($tables, $type) as $number => $report) {
                 $statement = $number . '_' . $type;
-                $actual[$statement] = $this->amounts($twig->render($template, ['data' => $report, 'generatedAt' => new \DateTime('2026-04-29'), 'accountingDraft' => true, 'renderer' => 'chrome']));
+                $html = $twig->render($template, ['data' => $report, 'generatedAt' => new \DateTime('2026-04-29'), 'accountingDraft' => true, 'renderer' => 'chrome']);
+                $actual[$statement] = $this->amounts($html);
+                $words[$statement] = $this->words($html);
                 self::assertCount(\count($expected[$statement]), $actual[$statement], $statement);
                 foreach ($expected[$statement] as $position => $amount) {
                     if ($amount !== $actual[$statement][$position]) {
@@ -111,6 +116,20 @@ final class PrivateStatements2025Test extends KernelTestCase
         }
         self::assertCount(8, $actual);
         self::assertSame($this->json($directory . '/preview-differences.private.json'), $differences);
+
+        $texts = $this->json($directory . '/texts.private.json');
+        foreach ($words as $statement => $printed) {
+            $start = array_search(self::DRAFT_NOTICE[0], $printed, true);
+            self::assertIsInt($start, $statement);
+            self::assertSame(self::DRAFT_NOTICE, array_splice($words[$statement], $start, \count(self::DRAFT_NOTICE)));
+            // The amounts are compared above, so only the documented ones may differ here.
+            foreach ($texts[$statement] as $position => $word) {
+                if ($this->isAmount($word) && $this->isAmount($words[$statement][$position] ?? '')) {
+                    $words[$statement][$position] = $word;
+                }
+            }
+        }
+        $this->assertSameWords($texts, $words);
     }
 
     /**
@@ -177,6 +196,39 @@ final class PrivateStatements2025Test extends KernelTestCase
                 $connection->insert($connection->quoteSingleIdentifier($table), $columns);
             }
         }
+    }
+
+    /**
+     * Names only the statement and position of a difference, because the words are private.
+     *
+     * @param array<string, list<string>> $expected
+     * @param array<string, list<string>> $actual
+     */
+    private function assertSameWords(array $expected, array $actual): void
+    {
+        ksort($expected);
+        ksort($actual);
+        self::assertSame(array_keys($expected), array_keys($actual));
+        foreach ($expected as $statement => $words) {
+            self::assertGreaterThan(300, \count($words));
+            foreach ($words as $position => $word) {
+                self::assertTrue($word === ($actual[$statement][$position] ?? null), \sprintf('%s: word %d differs.', $statement, $position + 1));
+            }
+            self::assertCount(\count($words), $actual[$statement], $statement);
+        }
+    }
+
+    private function isAmount(string $word): bool
+    {
+        return 1 === preg_match('/^-?\d{1,3}(?:\.\d{3})*,\d{2}$/D', $word);
+    }
+
+    /** @return list<string> every printed word in order, without the title of the browser window */
+    private function words(string $html): array
+    {
+        $text = (string) preg_replace('~<(style|script|title)\b.*?</\1>~s', '', $html);
+
+        return preg_split('/\s+/u', html_entity_decode((string) preg_replace('~<[^>]+>~', ' ', $text), \ENT_QUOTES | \ENT_HTML5), -1, \PREG_SPLIT_NO_EMPTY) ?: [];
     }
 
     /** @return list<string> every amount in the order it is printed */
