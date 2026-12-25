@@ -27,7 +27,7 @@
                 {% set totalAnteilKosten = tax_deductible.items|reduce((sum, item) => sum + item.anteil_kosten, 0) %}
                 <td class="amount"><strong>{{ totalGesamtkosten|number_format(2, ',', '.') }} €</strong></td>
                 <td class="amount"><strong>{{ totalAnrechenbar|number_format(2, ',', '.') }} €</strong></td>
-                <td class="amount"><strong>{{ totalAnteilKosten|number_format(2, ',', '.') }} €</strong></td>
+                <td class="amount"><strong>{{ (tax_deductible.total_anteil_kosten ?? totalAnteilKosten)|number_format(2, ',', '.') }} €</strong></td>
                 <td class="amount"><strong>{{ tax_deductible.total_anrechenbar|number_format(2, ',', '.') }} €</strong></td>
             </tr>
         </tbody>

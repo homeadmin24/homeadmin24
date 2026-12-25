@@ -915,6 +915,34 @@ abweichen. Keine Änderung der Buchungen, Rechenlogik oder Freigabe. Acht lokale
 Prüftests bestanden. Der Bericht mit den Einzelheiten liegt in der privaten Ablage.
 Angaben aus der echten Abrechnung sind in diesem Dokument anonymisiert.
 
+### H2.6 – Exakte Berechnung der Accounting-Vorschau (25.12.2026)
+
+`ExactHgaReportCalculator` ersetzt in der Accounting-Vorschau alle Anteile aus der
+bisherigen Float-Rechnung. Anteile werden als exakte Brüche eines Cents addiert
+(`ExactCents`), und jeder ausgegebene Betrag wird genau einmal kaufmännisch gerundet.
+Das betrifft Kostenpositionen, Zwischensummen, Gesamtkosten, Abrechnungsspitze,
+Saldo, Steueranteile, Rücklagen, Nachzahlungen und den neuen Vorschuss. Der Vertrag heißt
+`exact_cents_rounded_once_v1`.
+
+Bestandsliste, Reihenfolge und Summen ganzer Centbeträge liefern weiterhin die
+vorhandenen Services. Diese Summen entstehen dort als Float, werden danach auf ganze
+Cents zurückgeführt und stoppen den Bericht mit Feldangabe, falls ein Bruchteil
+übrig bleibt. Die produktive HGA und ihre Rechnung sind unverändert.
+
+Der Lohnanteil einer Zahlung wird je Zahlung auf den Cent gerundet. Eine Abweichung
+des Kontostands von einem Cent gilt nicht mehr als ausgeglichen.
+
+Nachweis: `PrivateStatements2025Test` vergleicht mit eingefrorenen privaten Daten alle
+acht verschickten Abrechnungen 2025 mit der bestehenden HGA und die vier
+Eigentümerabrechnungen zusätzlich mit der Vorschau. Die bestehende HGA stimmt
+vollständig überein. Die Vorschau weicht bei einer Einzelposition um einen
+Cent ab, weil Float einen halben Cent abgerundet hatte. Alle Summen und Salden sind gleich.
+Die Referenz bleibt unverändert, der Unterschied ist privat getrennt gelistet.
+
+Gerundete Einzelpositionen können weiterhin um wenige Cents von der einmal gerundeten
+Summe abweichen. Eine Verteilung solcher Restcents nach ADR 0001 ist nicht umgesetzt
+und bleibt eine fachliche Entscheidung. Mieterabrechnungen erzeugt die Vorschau noch nicht.
+
 ## H2.1b – Vollständigkeitsprüfung und Periodenabschluss (25.12.2026)
 
 Die frühere Sperre von `ready` ist durch `CanonicalAccountingPeriodReadiness`

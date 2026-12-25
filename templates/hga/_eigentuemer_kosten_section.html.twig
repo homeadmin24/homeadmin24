@@ -70,12 +70,12 @@
                 <tr class="subtotal">
                     <td colspan="2">Zwischensumme: Sonstige</td>
                     <td class="amount">{{ sonstigeTotal|number_format(2, ',', '.') }} €</td>
-                    <td class="amount">{{ sonstigeAnteil|number_format(2, ',', '.') }} €</td>
+                    <td class="amount">{{ (data.exact_totals.sonstige_umlagefaehig ?? sonstigeAnteil)|number_format(2, ',', '.') }} €</td>
                 </tr>
                 <tr class="total">
                     <td colspan="2">SUMME: umlagefähig</td>
                     <td class="amount">{{ (((data.external_costs.heating.total|default(0)) + (data.external_costs.water.total|default(0))) + sonstigeTotal)|number_format(2, ',', '.') }} €</td>
-                    <td class="amount">{{ (((data.external_costs.heating.unit_share|default(0)) + (data.external_costs.water.unit_share|default(0))) + sonstigeAnteil)|number_format(2, ',', '.') }} €</td>
+                    <td class="amount">{{ (data.exact_totals.umlagefaehig ?? (((data.external_costs.heating.unit_share|default(0)) + (data.external_costs.water.unit_share|default(0))) + sonstigeAnteil))|number_format(2, ',', '.') }} €</td>
                 </tr>
             </tbody>
         </table>
@@ -118,7 +118,7 @@
                 <tr class="total">
                     <td colspan="2">SUMME: nicht umlagefähig</td>
                     <td class="amount">{{ nichtUmlagefaehigTotal|number_format(2, ',', '.') }} €</td>
-                    <td class="amount">{{ nichtUmlagefaehigAnteil|number_format(2, ',', '.') }} €</td>
+                    <td class="amount">{{ (data.exact_totals.nicht_umlagefaehig ?? nichtUmlagefaehigAnteil)|number_format(2, ',', '.') }} €</td>
                 </tr>
             </tbody>
         </table>

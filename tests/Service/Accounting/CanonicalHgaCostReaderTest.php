@@ -29,6 +29,7 @@ use App\Repository\LegacyWegAssignmentRepository;
 use App\Repository\WegMembershipRecordRepository;
 use App\Security\WegMembershipAccess;
 use App\Service\Accounting\CanonicalHgaCostReader;
+use App\Service\Accounting\HgaDistributionRatio;
 use App\Service\Hga\Calculation\DistributionService;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
@@ -93,7 +94,7 @@ final class CanonicalHgaCostReaderTest extends TestCase
         $memberships = $this->createMock(WegMembershipRecordRepository::class);
         $memberships->method('forUserAndWeg')->willReturn(new WegMembershipRecord($user, $weg, [\App\Accounting\Value\WegMembershipRole::Accountant]));
         $access = new WegMembershipAccess($security, $memberships);
-        $reader = new CanonicalHgaCostReader($manager, $mappings, $assignments, $transactions, $access, $this->createMock(DistributionService::class), new CentShare());
+        $reader = new CanonicalHgaCostReader($manager, $mappings, $assignments, $transactions, $access, new HgaDistributionRatio($this->createMock(DistributionService::class)), new CentShare());
 
         return [$reader, $period, $entry, $payment];
     }

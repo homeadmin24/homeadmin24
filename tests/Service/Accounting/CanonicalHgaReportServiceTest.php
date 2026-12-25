@@ -51,6 +51,7 @@ final class CanonicalHgaReportServiceTest extends TestCase
         self::assertArrayHasKey('payment_details', $report['payments']);
         self::assertArrayHasKey('vermoegen_abgrenzung', $report);
         self::assertArrayHasKey('tax_deductible', $report);
+        self::assertSame('exact_cents_rounded_once_v1', $result['provenance']['calculation_contract']);
         self::assertFalse($result['provenance']['release_ready']);
         self::assertSame(0, $result['provenance']['live_database_reads_during_projection']);
         self::assertSame(2, $result['provenance']['payment_count']);

@@ -4,11 +4,21 @@ declare(strict_types=1);
 
 namespace App\Tests\Service\Hga;
 
+use App\Accounting\Value\WegMembershipRole;
+use App\Entity\Accounting\AccountingHgaInputSnapshot;
+use App\Entity\Accounting\AccountingPeriod;
+use App\Entity\User;
+use App\Entity\Weg;
 use App\Entity\WegEinheit;
+use App\Entity\WegMembershipRecord;
+use App\Repository\WegMembershipRecordRepository;
+use App\Security\WegMembershipAccess;
+use App\Service\Accounting\CanonicalHgaReportService;
 use App\Service\Hga\HgaServiceInterface;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Bundle\SecurityBundle\Security;
 use Twig\Environment;
 
 /**
@@ -30,10 +40,7 @@ final class PrivateStatements2025Test extends KernelTestCase
      */
     public function testEveryAmountMatchesTheSentStatements(): void
     {
-        $directory = (getenv('HOMEADMIN24_LOCAL_DIR') ?: \dirname(__DIR__, 4) . '/homeadmin24-local') . self::SNAPSHOT;
-        if (!is_dir($directory)) {
-            self::markTestSkipped('The private statements for 2025 are not on this machine.');
-        }
+        $directory = $this->snapshotDirectory();
         $this->useInMemoryDatabase();
         self::bootKernel();
         $manager = self::getContainer()->get(EntityManagerInterface::class);
@@ -68,6 +75,80 @@ final class PrivateStatements2025Test extends KernelTestCase
             }
         }
         self::assertSame([], $differences, implode("\n", $differences));
+    }
+
+    /**
+     * The new preview calculates exactly instead of with floating point numbers. The sent statements
+     * stay the reference, and every accepted difference is listed separately next to them.
+     *
+     * @runInSeparateProcess
+     *
+     * @preserveGlobalState disabled
+     */
+    public function testExactPreviewDiffersOnlyWhereDocumented(): void
+    {
+        $directory = $this->snapshotDirectory();
+        $this->useInMemoryDatabase();
+        self::bootKernel();
+        $twig = self::getContainer()->get(Environment::class);
+        self::assertInstanceOf(Environment::class, $twig);
+
+        $expected = $this->json($directory . '/amounts.private.json');
+        $actual = [];
+        $differences = [];
+        foreach ($this->preview($this->json($directory . '/data.private.json')) as $number => $report) {
+            $statement = $number . '_eigentuemer';
+            $actual[$statement] = $this->amounts($twig->render(self::TEMPLATES['eigentuemer'], ['data' => $report, 'generatedAt' => new \DateTime('2026-04-29'), 'accountingDraft' => true, 'renderer' => 'chrome']));
+            self::assertCount(\count($expected[$statement]), $actual[$statement], $statement);
+            foreach ($expected[$statement] as $position => $amount) {
+                if ($amount !== $actual[$statement][$position]) {
+                    $differences[$statement][] = ['position' => $position + 1, 'sent' => $amount, 'exact' => $actual[$statement][$position]];
+                }
+            }
+        }
+        self::assertCount(4, $actual);
+        self::assertSame($this->json($directory . '/preview-differences.private.json'), $differences);
+    }
+
+    /**
+     * @param array<string, list<array<string, scalar|null>>> $tables
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function preview(array $tables): array
+    {
+        $payments = [];
+        foreach ($tables['zahlung'] as $row) {
+            $amount = (int) str_replace('.', '', (string) $row['betrag']);
+            unset($row['betrag']);
+            $payments[] = ['entry_id' => (int) $row['id'], 'entry_revision' => 1, 'review_status' => 'proposed', 'source_sha256' => str_repeat('a', 64), 'amount_minor_units' => $amount, 'amount_basis' => 'bank_movement', 'metadata' => $row];
+        }
+        unset($tables['zahlung'], $tables['wirtschaftsplan_config']);
+        $weg = new Weg();
+        $wegId = (int) $tables['weg'][0]['id'];
+        (new \ReflectionProperty($weg, 'id'))->setValue($weg, $wegId);
+        $actor = new User();
+        (new \ReflectionProperty($actor, 'id'))->setValue($actor, 1);
+        $period = new AccountingPeriod($weg, new \DateTimeImmutable('2025-01-01'), new \DateTimeImmutable('2025-12-31'));
+        (new \ReflectionProperty($period, 'id'))->setValue($period, 1);
+        $security = $this->createMock(Security::class);
+        $security->method('getUser')->willReturn($actor);
+        $memberships = $this->createMock(WegMembershipRecordRepository::class);
+        $memberships->method('forUserAndWeg')->willReturn(new WegMembershipRecord($actor, $weg, [WegMembershipRole::Accountant]));
+        $payload = ['weg_id' => $wegId, 'year' => 2025, 'tables' => $tables, 'accounting_payments' => $payments, 'blockers' => []];
+        $snapshot = new AccountingHgaInputSnapshot($period, 'hga-input-v1', $payload, ['source' => 'frozen'], $actor, new \DateTimeImmutable('2026-04-29'));
+
+        return (new CanonicalHgaReportService(new WegMembershipAccess($security, $memberships), \dirname(__DIR__, 3)))->generate($snapshot)['reports'];
+    }
+
+    private function snapshotDirectory(): string
+    {
+        $directory = (getenv('HOMEADMIN24_LOCAL_DIR') ?: \dirname(__DIR__, 4) . '/homeadmin24-local') . self::SNAPSHOT;
+        if (!is_dir($directory)) {
+            self::markTestSkipped('The private statements for 2025 are not on this machine.');
+        }
+
+        return $directory;
     }
 
     private function useInMemoryDatabase(): void

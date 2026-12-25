@@ -10,17 +10,14 @@ use App\Accounting\Value\AccountingPermission;
 use App\Accounting\Value\LegacyAccountingTargetRole;
 use App\Accounting\Value\LegacyWegSource;
 use App\Accounting\Value\Money;
-use App\Accounting\Value\Ratio;
 use App\Accounting\Value\ReviewStatus;
 use App\Entity\Accounting\AccountingPeriod;
 use App\Entity\KategorisierungsTyp;
-use App\Entity\WegEinheit;
 use App\Entity\Zahlung;
 use App\Repository\Accounting\BankTransactionRepository;
 use App\Repository\Accounting\LegacySourceMappingRepository;
 use App\Repository\LegacyWegAssignmentRepository;
 use App\Security\WegMembershipAccess;
-use App\Service\Hga\Calculation\DistributionService;
 use Doctrine\ORM\EntityManagerInterface;
 
 /** Cash-date cost projection. Amounts come exclusively from AccountingEntry. */
@@ -32,7 +29,7 @@ final readonly class CanonicalHgaCostReader
         private LegacyWegAssignmentRepository $assignments,
         private BankTransactionRepository $transactions,
         private WegMembershipAccess $access,
-        private DistributionService $distribution,
+        private HgaDistributionRatio $ratios,
         private CentShare $shares,
     ) {
     }
@@ -110,7 +107,7 @@ final readonly class CanonicalHgaCostReader
         $units = [];
         foreach ($weg->getEinheiten() as $unit) {
             foreach ($groups as $number => $group) {
-                $ratio = $this->ratio($unit, $group['key'], $weg->getEinheiten()->count());
+                $ratio = $this->ratios->forUnit($unit, $group['key'], $weg->getEinheiten()->count());
                 $share = '04*' === $group['key'] ? Money::fromMinorUnits($group['fixed'][$unit->getId()] ?? 0) : $this->shares->calculate(Money::fromMinorUnits($group['total_minor_units']), $ratio);
                 $units[$unit->getNummer()][$number] = ['share_minor_units' => $share->minorUnits(), 'ratio' => $ratio->jsonSerialize()];
             }
@@ -122,22 +119,5 @@ final readonly class CanonicalHgaCostReader
         unset($group);
 
         return ['release_ready' => false, 'blockers' => ['Full HGA projection and period completeness validation remain pending.', 'External costs, advances, payment and asset statements are outside this projection.'], 'period_id' => $period->getId(), 'weg_id' => $weg->getId(), 'include_proposed' => $includeProposed, 'scope' => 'cash_date_cost_positions_only', 'groups' => $groups, 'units' => $units];
-    }
-
-    private function ratio(WegEinheit $unit, string $key, int $unitCount): Ratio
-    {
-        $value = match ($key) {
-            '02*' => $this->distribution->getDistributionShare($unit, $key) ?? '0/1',
-            '03*' => '1/' . $unitCount,
-            '04*' => '0/1',
-            '05*' => $unit->getMiteigentumsanteile(),
-            '06*' => $unit->getHebeanlage() ?: '0/1',
-            default => throw new \DomainException('Unsupported distribution key.'),
-        };
-        if (!\is_string($value) || !preg_match('/^(\d+)(?:\/(\d+))?$/D', $value, $parts)) {
-            throw new \DomainException('An exact rational distribution basis is required.');
-        }
-
-        return Ratio::fromIntegers((int) $parts[1], isset($parts[2]) ? (int) $parts[2] : ('05*' === $key ? 1000 : 1));
     }
 }

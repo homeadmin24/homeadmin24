@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Service\Accounting;
 
+use App\Accounting\Hga\CentShare;
 use App\Accounting\Value\AccountingPermission;
 use App\Accounting\Value\Money;
 use App\Entity\Accounting\AccountingHgaInputSnapshot;
+use App\Entity\Weg;
 use App\Repository\HeizWasserkostenRepository;
 use App\Repository\KostenkontoRepository;
 use App\Repository\RechnungRepository;
@@ -36,7 +38,7 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\AbstractManagerRegistry;
 use Psr\Log\NullLogger;
 
-/** Replays the complete existing HGA contract from an immutable Accounting input version. */
+/** Builds the complete annual reports from an immutable Accounting input version, exact to the cent. */
 final readonly class CanonicalHgaReportService
 {
     public function __construct(private WegMembershipAccess $access, private string $projectDir)
@@ -85,13 +87,18 @@ final readonly class CanonicalHgaReportService
             $external = new ExternalCostService(new HeizWasserkostenRepository($registry));
             $service = new HgaService(new CostCalculationService($payments, $distribution), new PaymentCalculationService($payments, new RechnungRepository($registry), $config), new TaxCalculationService($payments, $config, $distribution, $external), $external, new BalanceCalculationService(), $distribution, new KontostandCalculationService(new WegKontostandRepository($registry), $payments), $config, new UmlageschluesselRepository($registry), $accounts, new NullLogger());
             $reports = [];
+            $units = [];
             foreach ((new WegEinheitRepository($registry))->findBy(['weg' => $wegId], ['nummer' => 'ASC']) as $unit) {
                 $report = $service->generateReportData($unit, $year, 'eigentuemer');
                 $report['calculation_date'] = $snapshot->getCreatedAt();
                 $reports[$unit->getNummer()] = $report;
+                $units[$unit->getNummer()] = $unit;
             }
+            $weg = $manager->find(Weg::class, $wegId) ?? throw new \DomainException('Exactly the snapshot WEG must be present.');
+            $calculator = new ExactHgaReportCalculator(new HgaDistributionRatio($distribution), new CentShare());
+            $reports = $calculator->calculate($reports, $units, $payments->getPaymentsByWegAndYear($weg, $year), $year);
 
-            return ['reports' => $reports, 'provenance' => ['input_snapshot_sha256' => $snapshot->getSha256(), 'input_snapshot_id' => $snapshot->getId(), 'weg_id' => $wegId, 'year' => $year, 'source' => 'accounting_input_snapshot_and_entries', 'calculation_contract' => 'existing_hga_float_compatibility_v1', 'release_ready' => false, 'blockers' => $payload['blockers'] ?? [], 'payment_count' => \count($payload['accounting_payments'] ?? []), 'live_database_reads_during_projection' => 0]];
+            return ['reports' => $reports, 'provenance' => ['input_snapshot_sha256' => $snapshot->getSha256(), 'input_snapshot_id' => $snapshot->getId(), 'weg_id' => $wegId, 'year' => $year, 'source' => 'accounting_input_snapshot_and_entries', 'calculation_contract' => 'exact_cents_rounded_once_v1', 'release_ready' => false, 'blockers' => $payload['blockers'] ?? [], 'payment_count' => \count($payload['accounting_payments'] ?? []), 'live_database_reads_during_projection' => 0]];
         } finally {
             $manager->close();
             $manager->getConnection()->close();
