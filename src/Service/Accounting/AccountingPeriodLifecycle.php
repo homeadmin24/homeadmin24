@@ -41,8 +41,12 @@ final readonly class AccountingPeriodLifecycle
         $connection = $this->entityManager->getConnection();
         $connection->beginTransaction();
         try {
+            // The WEG lock keeps bank allocations out while completeness is being checked.
+            $this->entityManager->lock($period->getWeg(), LockMode::PESSIMISTIC_WRITE);
             $this->entityManager->lock($period, LockMode::PESSIMISTIC_WRITE);
-            if (AccountingPeriodStatus::Ready === $next) {
+            $this->entityManager->refresh($period);
+            // Closing is final, and entries may have changed since the period was marked ready.
+            if (\in_array($next, [AccountingPeriodStatus::Ready, AccountingPeriodStatus::Closed], true)) {
                 $blockers = $this->readiness->blockers($period);
                 if ([] !== $blockers) {
                     throw new AccountingPeriodNotReady(implode(' ', $blockers));

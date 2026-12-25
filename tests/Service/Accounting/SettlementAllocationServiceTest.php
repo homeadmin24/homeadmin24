@@ -39,7 +39,7 @@ final class SettlementAllocationServiceTest extends TestCase
         $second = $this->allocation($entry, $transaction, $actor, -4_000, 72);
         $overflow = $this->allocation($entry, $transaction, $actor, -1, 73);
         $repository->expects(self::exactly(3))->method('confirmedBankAmountMinorUnits')->with($transaction)->willReturnOnConsecutiveCalls(0, -6_000, -10_000);
-        $entityManager->expects(self::exactly(20))->method('lock');
+        $entityManager->expects(self::exactly(24))->method('lock');
         $entityManager->expects(self::exactly(2))->method('flush');
         $connection->expects(self::exactly(4))->method('beginTransaction');
         $connection->expects(self::exactly(3))->method('commit');
@@ -68,7 +68,7 @@ final class SettlementAllocationServiceTest extends TestCase
         $replacement = new AccountingEntryPaymentAllocation($entry, $transaction, Money::fromMinorUnits(-9_000), $actor, new \DateTimeImmutable(), $old);
         $this->setId($replacement, 82);
         $repository->expects(self::once())->method('confirmedBankAmountMinorUnits')->with($transaction)->willReturn(-10_000);
-        $entityManager->expects(self::exactly(6))->method('lock');
+        $entityManager->expects(self::exactly(7))->method('lock');
         $entityManager->expects(self::once())->method('flush');
         $connection->expects(self::once())->method('beginTransaction');
         $connection->expects(self::once())->method('commit');

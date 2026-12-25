@@ -914,3 +914,29 @@ offen. Die Summe der gerundeten Spitzen kann um einen Cent von der WEG-Spitze
 abweichen. Keine Änderung der Buchungen, Rechenlogik oder Freigabe. Acht lokale
 Prüftests bestanden. Der Bericht mit den Einzelheiten liegt in der privaten Ablage.
 Angaben aus der echten Abrechnung sind in diesem Dokument anonymisiert.
+
+## H2.1b – Vollständigkeitsprüfung und Periodenabschluss (25.12.2026)
+
+Die frühere Sperre von `ready` ist durch `CanonicalAccountingPeriodReadiness`
+ersetzt. Die Prüfung liest nur und meldet jeden offenen Punkt:
+
+- keine bestätigte Buchung oder noch ungeprüfte Buchungen in der Periode
+- bestätigte Buchungen ohne belegten Betrag oder belegtes Buchungsdatum. Ein
+  abgelegtes Dokument ohne geprüften Wert zählt nicht als Nachweis.
+- Zahlungen und Rechnungen, die nicht übernommen, seitdem geändert, nicht
+  bestätigt oder nur teilweise durch Buchungen gedeckt sind
+- Zahlungen und Rechnungen ohne WEG-Zuordnung, deren Datum in der Periode liegt
+  oder fehlt. Gemeldet wird nur die Anzahl, weil die WEG unbekannt ist.
+- Bankumsätze der Periode, die nicht vollständig bestätigten Buchungen
+  zugeordnet sind
+
+Die Prüfung läuft vor `ready` und noch einmal vor `closed`. Nach dem Abschluss
+weist auch `SettlementAllocationService` Änderungen an Zuordnungen ab. Die
+Seite `/abrechnungsperioden` zeigt die offenen Punkte, legt Kalenderjahre an und
+wechselt den Status mit Pflichtgrund.
+
+Grenzen: Eine Zahlung ohne verknüpften Bankumsatz blockiert nicht allein
+deshalb, denn Betrag und Datum brauchen ohnehin einen Nachweis. Der Abschluss
+sperrt die Buchungen des neuen Modells, nicht die bisherigen Zahlungen und
+Rechnungen. Eine Oberfläche zum Übernehmen, Bestätigen und Belegen von Buchungen
+fehlt noch.

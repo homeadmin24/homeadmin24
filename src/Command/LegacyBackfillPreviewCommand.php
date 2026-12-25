@@ -5,26 +5,19 @@ declare(strict_types=1);
 namespace App\Command;
 
 use App\Accounting\Backfill\LegacyBackfillPreviewPlanner;
-use App\Accounting\Backfill\LegacyBackfillSourceFingerprint;
 use App\Accounting\Comparison\LegacyCanonicalBankMovementComparator;
 use App\Accounting\Comparison\LegacyCanonicalInvoiceAmountComparator;
 use App\Accounting\Comparison\LegacyCanonicalSourceComparator;
 use App\Accounting\Value\AccountingPermission;
-use App\Accounting\Value\LegacyWegSource;
 use App\Entity\Accounting\AccountingEntryInvoiceLink;
 use App\Entity\Accounting\AccountingEntryPaymentAllocation;
 use App\Entity\Accounting\AccountingPeriod;
 use App\Entity\Accounting\BankTransaction;
 use App\Entity\Accounting\LegacySourceMapping;
-use App\Entity\Dokument;
-use App\Entity\LegacyWegAssignment;
-use App\Entity\Rechnung;
 use App\Entity\Weg;
-use App\Entity\Zahlung;
 use App\Repository\Accounting\AccountingPeriodRepository;
-use App\Repository\LegacyWegAssignmentRepository;
 use App\Security\WegMembershipAccess;
-use App\Service\DocumentStoragePath;
+use App\Service\Accounting\LegacyPeriodSourceReader;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -39,7 +32,7 @@ final class LegacyBackfillPreviewCommand extends Command
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly AccountingPeriodRepository $periods,
-        private readonly LegacyWegAssignmentRepository $assignments,
+        private readonly LegacyPeriodSourceReader $sources,
         private readonly WegMembershipAccess $wegAccess,
         private readonly LegacyBackfillPreviewPlanner $planner,
         private readonly string $projectDir,
@@ -88,7 +81,7 @@ final class LegacyBackfillPreviewCommand extends Command
             return Command::FAILURE;
         }
         $mappingVersion = hash('sha256', $mappingBytes);
-        $sources = [...$this->invoiceSources($weg), ...$this->paymentSources($weg, $period), ...$this->documentSources($weg)];
+        $sources = [...$this->sources->invoices($weg), ...$this->sources->payments($weg, $period), ...$this->sources->documents($weg)];
         $plan = $this->planner->build($weg, $period, $mappingVersion, $sources);
         if ($input->getOption('compare')) {
             $mappings = $this->entityManager->getRepository(LegacySourceMapping::class)->findBy(['weg' => $weg]);
@@ -103,114 +96,6 @@ final class LegacyBackfillPreviewCommand extends Command
         $output->writeln(json_encode($plan, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE | \JSON_THROW_ON_ERROR));
 
         return Command::SUCCESS;
-    }
-
-    /** @return list<array{source_type: 'invoice'|'payment'|'document', source_id: int, source_hash: string, amount: string|null, booking_date: string|null, explicit_weg_id: int|null, related_weg_id: int|null, assigned_year: int|null, simulation: bool, file_available: bool, bank_transaction_id: int|null, bank_transaction_ambiguous: bool}> */
-    private function invoiceSources(Weg $weg): array
-    {
-        $ids = $this->assignments->sourceIdsForWegs(LegacyWegSource::Rechnung, [$weg]);
-        if ([] === $ids) {
-            return [];
-        }
-        $invoices = $this->entityManager->getRepository(Rechnung::class)->findBy(['id' => $ids]);
-        $sources = [];
-        foreach ($invoices as $invoice) {
-            if (null === $invoice->getId()) {
-                continue;
-            }
-            $date = $invoice->getDatumLeistung();
-            $amount = $invoice->getBetragMitSteuern();
-            $sourceHash = LegacyBackfillSourceFingerprint::invoice($invoice);
-            $sources[] = ['source_type' => 'invoice', 'source_id' => $invoice->getId(), 'source_hash' => $sourceHash, 'amount' => $amount, 'booking_date' => $date?->format('Y-m-d'), 'explicit_weg_id' => $weg->getId(), 'related_weg_id' => null, 'assigned_year' => null, 'simulation' => false, 'file_available' => true, 'bank_transaction_id' => null, 'bank_transaction_ambiguous' => false];
-        }
-
-        return $sources;
-    }
-
-    /** @return list<array{source_type: 'invoice'|'payment'|'document', source_id: int, source_hash: string, amount: string|null, booking_date: string|null, explicit_weg_id: int|null, related_weg_id: int|null, assigned_year: int|null, simulation: bool, file_available: bool, bank_transaction_id: int|null, bank_transaction_ambiguous: bool}> */
-    private function paymentSources(Weg $weg, AccountingPeriod $period): array
-    {
-        $year = (int) $period->getStartDate()->format('Y');
-        $parameters = ['weg' => $weg, 'sourceType' => LegacyWegSource::Zahlung, 'start' => $period->getStartDate(), 'end' => $period->getEndDate(), 'year' => $year];
-        $assigned = $this->entityManager->createQueryBuilder()
-            ->select('payment')->from(Zahlung::class, 'payment')
-            ->where('payment.id IN (SELECT assignment.sourceId FROM ' . LegacyWegAssignment::class . ' assignment WHERE assignment.sourceType = :sourceType AND assignment.weg = :weg)')
-            ->andWhere('(payment.datum BETWEEN :start AND :end OR payment.abrechnungsjahrZuordnung = :year)')
-            ->setParameter('weg', $parameters['weg'])->setParameter('sourceType', $parameters['sourceType'])
-            ->setParameter('start', $parameters['start'])->setParameter('end', $parameters['end'])
-            ->setParameter('year', $parameters['year'])->getQuery()->getResult();
-        $unassigned = $this->entityManager->createQueryBuilder()
-            ->select('payment')->from(Zahlung::class, 'payment')->leftJoin('payment.eigentuemer', 'unit')
-            ->where('unit.weg = :weg')
-            ->andWhere('payment.id NOT IN (SELECT assignment.sourceId FROM ' . LegacyWegAssignment::class . ' assignment WHERE assignment.sourceType = :sourceType)')
-            ->andWhere('(payment.datum BETWEEN :start AND :end OR payment.abrechnungsjahrZuordnung = :year)')
-            ->setParameter('weg', $parameters['weg'])->setParameter('sourceType', $parameters['sourceType'])
-            ->setParameter('start', $parameters['start'])->setParameter('end', $parameters['end'])
-            ->setParameter('year', $parameters['year'])->getQuery()->getResult();
-        $sources = [];
-        foreach (array_merge($assigned, $unassigned) as $payment) {
-            if (!$payment instanceof Zahlung || null === $payment->getId()) {
-                continue;
-            }
-            $assignment = $this->assignments->forSource(LegacyWegSource::Zahlung, $payment->getId());
-            $date = $payment->getDatum();
-            $amount = $payment->getBetrag();
-            $ownerWegId = $payment->getEigentuemer()?->getWeg()?->getId();
-            $invoiceAssignment = null === $payment->getRechnung()?->getId() ? null : $this->assignments->forSource(LegacyWegSource::Rechnung, $payment->getRechnung()->getId());
-            $invoiceWegId = $invoiceAssignment?->getWeg()->getId();
-            $linkedTransactions = $this->entityManager->getRepository(BankTransaction::class)->findBy(['legacyPayment' => $payment]);
-            $linkedTransactionIds = array_values(array_filter(array_map(static fn (BankTransaction $bankTransaction): ?int => $bankTransaction->getId(), $linkedTransactions)));
-            sort($linkedTransactionIds, \SORT_NUMERIC);
-            $bankTransactionId = 1 === \count($linkedTransactionIds) ? $linkedTransactionIds[0] : null;
-            $bankTransactionAmbiguous = \count($linkedTransactionIds) > 1;
-            $relatedWegId = $ownerWegId;
-            if (null !== $invoiceWegId && $invoiceWegId !== $weg->getId()) {
-                $relatedWegId = $invoiceWegId;
-            }
-            $sourceHash = LegacyBackfillSourceFingerprint::payment($payment, $ownerWegId, $invoiceWegId, $linkedTransactionIds);
-            $sources[] = ['source_type' => 'payment', 'source_id' => $payment->getId(), 'source_hash' => $sourceHash, 'amount' => $amount, 'booking_date' => $date?->format('Y-m-d'), 'explicit_weg_id' => $assignment?->getWeg()->getId(), 'related_weg_id' => $relatedWegId, 'assigned_year' => $payment->getAbrechnungsjahrZuordnung(), 'simulation' => $payment->isSimulation(), 'file_available' => true, 'bank_transaction_id' => $bankTransactionId, 'bank_transaction_ambiguous' => $bankTransactionAmbiguous];
-        }
-
-        return $sources;
-    }
-
-    /** @return list<array{source_type: 'invoice'|'payment'|'document', source_id: int, source_hash: string, amount: string|null, booking_date: string|null, explicit_weg_id: int|null, related_weg_id: int|null, assigned_year: int|null, simulation: bool, file_available: bool, bank_transaction_id: int|null, bank_transaction_ambiguous: bool}> */
-    private function documentSources(Weg $weg): array
-    {
-        $documents = $this->entityManager->getRepository(Dokument::class)->findBy(['weg' => $weg]);
-        $invoiceIds = $this->assignments->sourceIdsForWegs(LegacyWegSource::Rechnung, [$weg]);
-        if ([] !== $invoiceIds) {
-            $invoices = $this->entityManager->getRepository(Rechnung::class)->findBy(['id' => $invoiceIds]);
-            foreach ($this->entityManager->getRepository(Dokument::class)->findBy(['rechnung' => $invoices]) as $document) {
-                $documents[] = $document;
-            }
-        }
-        $unique = [];
-        foreach ($documents as $document) {
-            if (null !== $document->getId()) {
-                $unique[$document->getId()] = $document;
-            }
-        }
-        $sources = [];
-        foreach ($unique as $document) {
-            $directWegId = $document->getWeg()?->getId();
-            $invoice = $document->getRechnung();
-            $invoiceAssignment = null === $invoice?->getId() ? null : $this->assignments->forSource(LegacyWegSource::Rechnung, $invoice->getId());
-            $invoiceWegId = $invoiceAssignment?->getWeg()->getId();
-            $explicitWegId = $directWegId;
-            $relatedWegId = $invoiceWegId;
-            $path = null;
-            try {
-                $path = DocumentStoragePath::existingFile($this->projectDir, $document->getDateipfad());
-            } catch (\InvalidArgumentException) {
-            }
-            $fileAvailable = null !== $path;
-            $fileHash = $fileAvailable ? hash_file('sha256', $path) : false;
-            $sourceHash = LegacyBackfillSourceFingerprint::document($document, false === $fileHash ? null : $fileHash);
-            $sources[] = ['source_type' => 'document', 'source_id' => $document->getId(), 'source_hash' => $sourceHash, 'amount' => null, 'booking_date' => null, 'explicit_weg_id' => $explicitWegId, 'related_weg_id' => $relatedWegId, 'assigned_year' => null, 'simulation' => false, 'file_available' => $fileAvailable, 'bank_transaction_id' => null, 'bank_transaction_ambiguous' => false];
-        }
-
-        return $sources;
     }
 
     private function sameWeg(Weg $left, Weg $right): bool

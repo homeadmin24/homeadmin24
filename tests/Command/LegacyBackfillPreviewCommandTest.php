@@ -7,9 +7,9 @@ namespace App\Tests\Command;
 use App\Accounting\Backfill\LegacyBackfillPreviewPlanner;
 use App\Command\LegacyBackfillPreviewCommand;
 use App\Repository\Accounting\AccountingPeriodRepository;
-use App\Repository\LegacyWegAssignmentRepository;
 use App\Repository\WegMembershipRecordRepository;
 use App\Security\WegMembershipAccess;
+use App\Service\Accounting\LegacyPeriodSourceReader;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -26,7 +26,7 @@ final class LegacyBackfillPreviewCommandTest extends TestCase
         $command = new LegacyBackfillPreviewCommand(
             $entityManager,
             $this->withoutConstructor(AccountingPeriodRepository::class),
-            $this->withoutConstructor(LegacyWegAssignmentRepository::class),
+            $this->withoutConstructor(LegacyPeriodSourceReader::class),
             new WegMembershipAccess($security, $memberships),
             new LegacyBackfillPreviewPlanner(),
             '/tmp/homeadmin24-preview-test',

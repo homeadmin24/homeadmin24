@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service\Accounting;
 
 use App\Accounting\Exception\SettlementAllocationConflict;
+use App\Accounting\Value\AccountingPeriodStatus;
 use App\Accounting\Value\AccountingPermission;
 use App\Accounting\Value\Money;
 use App\Accounting\Value\ReviewStatus;
@@ -40,6 +41,7 @@ final readonly class SettlementAllocationService
         $actor = $this->actor();
         $weg = $this->validatePair($entry, $transaction);
         $this->wegAccess->assertAllowed($weg, AccountingPermission::Write);
+        $this->assertPeriodOpen($entry);
         if (null === $entry->getId() || null === $transaction->getId()) {
             throw new \InvalidArgumentException('Persisted entry and bank transaction are required.');
         }
@@ -86,6 +88,8 @@ final readonly class SettlementAllocationService
         $connection->beginTransaction();
         try {
             $this->entityManager->lock($weg, LockMode::PESSIMISTIC_WRITE);
+            $this->entityManager->lock($entry->getPeriod(), LockMode::PESSIMISTIC_WRITE);
+            $this->entityManager->refresh($entry->getPeriod());
             $this->entityManager->lock($transaction->getBankAccount(), LockMode::PESSIMISTIC_WRITE);
             $this->entityManager->lock($transaction, LockMode::PESSIMISTIC_WRITE);
             $this->entityManager->lock($entry, LockMode::PESSIMISTIC_WRITE);
@@ -98,6 +102,7 @@ final readonly class SettlementAllocationService
                 }
                 throw new SettlementAllocationConflict('The settlement allocation has already been reviewed.');
             }
+            $this->assertPeriodOpen($entry);
             if (SettlementAllocationStatus::Confirmed === $status) {
                 if (ReviewStatus::Confirmed !== $entry->getReviewStatus()) {
                     throw new \DomainException('Settlement allocations require a confirmed accounting entry.');
@@ -143,6 +148,13 @@ final readonly class SettlementAllocationService
         }
 
         return $entryWeg;
+    }
+
+    private function assertPeriodOpen(AccountingEntry $entry): void
+    {
+        if (AccountingPeriodStatus::Closed === $entry->getPeriod()->getStatus()) {
+            throw new \DomainException('Settlement allocations cannot be changed in a closed accounting period.');
+        }
     }
 
     private function assertWithinTransaction(BankTransaction $transaction, Money $bankAmount): void

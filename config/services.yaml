@@ -45,10 +45,12 @@ services:
     App\Service\Hga\CalculationInterface:
         alias: App\Service\Hga\Calculation\DistributionService
 
-    App\Accounting\Value\CanonicalAccountingPeriodReadiness: ~
-
     App\Accounting\Value\AccountingPeriodReadiness:
-        alias: App\Accounting\Value\CanonicalAccountingPeriodReadiness
+        alias: App\Service\Accounting\CanonicalAccountingPeriodReadiness
+
+    App\Service\Accounting\LegacyPeriodSourceReader:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
 
     App\Service\Accounting\DocumentVersionStorage:
         arguments:
