@@ -7,6 +7,7 @@ use App\Accounting\Value\LegacyWegSource;
 use App\Entity\WegEinheit;
 use App\Repository\DienstleisterRepository;
 use App\Repository\KostenkontoRepository;
+use App\Repository\KostenkontoVorschlagRepository;
 use App\Repository\WegRepository;
 use App\Repository\ZahlungRepository;
 use App\Repository\ZahlungskategorieRepository;
@@ -23,7 +24,7 @@ use Symfony\Component\Routing\Attribute\Route;
 class ZahlungController extends AbstractController
 {
     #[Route('/', name: 'app_zahlung_index', methods: ['GET'])]
-    public function index(Request $request, ZahlungRepository $zahlungRepository, KostenkontoRepository $kostenkontoRepository, ZahlungskategorieRepository $zahlungskategorieRepository, DienstleisterRepository $dienstleisterRepository, EntityManagerInterface $entityManager, LegacyWegAccess $wegAccess, WegMembershipAccess $membershipAccess, WegRepository $wegRepository): Response
+    public function index(Request $request, ZahlungRepository $zahlungRepository, KostenkontoRepository $kostenkontoRepository, ZahlungskategorieRepository $zahlungskategorieRepository, DienstleisterRepository $dienstleisterRepository, EntityManagerInterface $entityManager, LegacyWegAccess $wegAccess, WegMembershipAccess $membershipAccess, WegRepository $wegRepository, KostenkontoVorschlagRepository $vorschlagRepository): Response
     {
         $allowedIds = $wegAccess->readableSourceIds(LegacyWegSource::Zahlung);
         // Get filter parameters
@@ -169,6 +170,8 @@ class ZahlungController extends AbstractController
             'incomeCount' => $incomeCount,
             'expenseCount' => $expenseCount,
             'hasActiveFilter' => $hasActiveFilter,
+            'kontoVorschlaege' => $vorschlagRepository->openByZahlungId($zahlungen),
+            'writableZahlungIds' => $wegAccess->writableSourceIds(LegacyWegSource::Zahlung),
             'canCategorize' => [] !== $membershipAccess->writableWegIds(),
         ]);
     }
@@ -181,6 +184,7 @@ class ZahlungController extends AbstractController
         EntityManagerInterface $entityManager,
         LegacyWegAccess $wegAccess,
         WegMembershipAccess $membershipAccess,
+        KostenkontoVorschlagRepository $vorschlagRepository,
     ): Response {
         if (!$this->isCsrfTokenValid('bulk_kategorisieren', $request->request->get('_token'))) {
             $this->addFlash('error', 'Ungültiges CSRF-Token.');
@@ -205,12 +209,20 @@ class ZahlungController extends AbstractController
 
         $entityManager->flush();
 
-        $uncategorized = \count($zahlungen) - $categorized;
+        $suggested = \count($vorschlagRepository->openByZahlungId($zahlungen));
+        $uncategorized = \count($zahlungen) - $categorized - $suggested;
 
         if ($categorized > 0) {
             $this->addFlash('success', \sprintf(
                 '%d Zahlungen wurden automatisch kategorisiert.',
                 $categorized
+            ));
+        }
+
+        if ($suggested > 0) {
+            $this->addFlash('info', \sprintf(
+                'Für %d Zahlungen liegt ein KI-Vorschlag vor. Das Kostenkonto wird erst nach Ihrer Bestätigung übernommen.',
+                $suggested
             ));
         }
 
@@ -221,7 +233,7 @@ class ZahlungController extends AbstractController
             ));
         }
 
-        if (0 === $categorized && 0 === $uncategorized) {
+        if (0 === \count($zahlungen)) {
             $this->addFlash('info', 'Alle Zahlungen sind bereits kategorisiert.');
         }
 

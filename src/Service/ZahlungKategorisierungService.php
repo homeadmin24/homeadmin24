@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Accounting\Value\LegacyWegSource;
+use App\Entity\KostenkontoVorschlag;
 use App\Entity\LegacyWegAssignment;
+use App\Entity\User;
 use App\Entity\Weg;
 use App\Entity\Zahlung;
 use App\Entity\Zahlungskategorie;
 use App\Repository\KategorisierungCorrectionRepository;
 use App\Repository\KostenkontoRepository;
+use App\Repository\KostenkontoVorschlagRepository;
 use App\Repository\ZahlungRepository;
 use App\Repository\ZahlungskategorieRepository;
 use Doctrine\ORM\EntityManagerInterface;
@@ -31,6 +34,7 @@ class ZahlungKategorisierungService
         private KategorisierungCorrectionRepository $correctionRepository,
         private OllamaService $ollamaService,
         private LoggerInterface $logger,
+        private KostenkontoVorschlagRepository $vorschlagRepository,
         private bool $aiEnabled = false,
     ) {
     }
@@ -38,6 +42,9 @@ class ZahlungKategorisierungService
     /**
      * Attempt to auto-categorize a payment based on bezeichnung and dienstleister.
      * Returns true if categorization was successful, false otherwise.
+     *
+     * Only the deterministic rules write a Kostenkonto. The AI fallback stores a
+     * suggestion that a person has to confirm, see bestaetigeVorschlag().
      *
      * The WEG is explicit because a payment has no WEG of its own and is not yet
      * assigned during CSV import. Units and AI context stay inside this WEG.
@@ -73,24 +80,8 @@ class ZahlungKategorisierungService
         }
 
         // AI fallback: If pattern matching didn't find a kostenkonto and AI is enabled
-        if (!$kostenkonto && $this->aiEnabled && $this->ollamaService->isEnabled()) {
-            $this->logger->info('Pattern matching failed, trying AI categorization');
-
-            $aiResult = $this->tryAiCategorization($zahlung, $weg);
-
-            if (null !== $aiResult) {
-                $kostenkonto = $this->kostenkontoRepository->findOneBy(['nummer' => $aiResult['kostenkonto']]);
-
-                if ($kostenkonto) {
-                    $zahlung->setAiConfidence(number_format($aiResult['confidence'], 2, '.', ''));
-                    $zahlung->setAiReasoning($aiResult['reasoning']);
-
-                    $this->logger->info('AI categorization successful', [
-                        'kostenkonto' => $aiResult['kostenkonto'],
-                        'confidence' => $aiResult['confidence'],
-                    ]);
-                }
-            }
+        if (!$kostenkonto && null === $zahlung->getKostenkonto() && $this->aiEnabled && $this->ollamaService->isEnabled()) {
+            $this->suggestKostenkonto($zahlung, $weg, $kategorie ?? $zahlung->getHauptkategorie());
         }
 
         // Set kategorie if missing
@@ -120,6 +111,55 @@ class ZahlungKategorisierungService
 
         // Only count as "categorized" if BOTH kategorie and kostenkonto are set
         return null !== $kategorie && null !== $kostenkonto;
+    }
+
+    /**
+     * Take over the suggested Kostenkonto after a person has confirmed it.
+     */
+    public function bestaetigeVorschlag(KostenkontoVorschlag $vorschlag, User $user): void
+    {
+        $zahlung = $vorschlag->getZahlung();
+        $kostenkonto = $vorschlag->getKostenkonto();
+        if (null !== $zahlung->getKostenkonto()) {
+            throw new \DomainException('Die Zahlung hat bereits ein Kostenkonto.');
+        }
+        if (!$this->isSelectable($kostenkonto, $zahlung->getHauptkategorie())) {
+            throw new \DomainException('Das vorgeschlagene Kostenkonto ist inaktiv oder passt nicht zur Kategorie der Zahlung.');
+        }
+
+        $vorschlag->confirm($user);
+        $zahlung->setKostenkonto($kostenkonto);
+        $this->assignBankkontoTyp($zahlung);
+    }
+
+    private function suggestKostenkonto(Zahlung $zahlung, Weg $weg, ?Zahlungskategorie $kategorie): void
+    {
+        if ($this->vorschlagRepository->hasOpen($zahlung)) {
+            return;
+        }
+
+        $this->logger->info('Pattern matching failed, requesting AI suggestion');
+        $aiResult = $this->tryAiCategorization($zahlung, $weg);
+        if (null === $aiResult) {
+            return;
+        }
+
+        $kostenkonto = $this->kostenkontoRepository->findOneBy(['nummer' => $aiResult['kostenkonto']]);
+        if (null === $kostenkonto || !$this->isSelectable($kostenkonto, $kategorie)
+            || $this->vorschlagRepository->wasRejected($zahlung, $kostenkonto)) {
+            return;
+        }
+
+        $this->entityManager->persist(new KostenkontoVorschlag($zahlung, $kostenkonto, $aiResult['confidence'], $aiResult['reasoning']));
+        $this->logger->info('AI suggestion stored for review', [
+            'kostenkonto' => $aiResult['kostenkonto'],
+            'confidence' => $aiResult['confidence'],
+        ]);
+    }
+
+    private function isSelectable(\App\Entity\Kostenkonto $kostenkonto, ?Zahlungskategorie $kategorie): bool
+    {
+        return $kostenkonto->isActive() && (null === $kategorie || $this->isKostenkontoAllowed($kategorie, $kostenkonto));
     }
 
     private function findKategorie(string $bezeichnung, string $dienstleisterName, string $dienstleisterArt): ?Zahlungskategorie
@@ -508,7 +548,7 @@ class ZahlungKategorisierungService
     /**
      * Get historical payments similar to the current payment for AI context.
      *
-     * @return list<array{bezeichnung: string|null, partner: string|null, betrag: string|null, kostenkonto: string|null, kostenkonto_name: string|null, date: string|null}>
+     * @return list<array{date: string|null, purpose: string|null, partner: string|null, amount: string|null, kategorie: string}>
      */
     private function getHistoricalPayments(Zahlung $zahlung, Weg $weg): array
     {
@@ -519,9 +559,10 @@ class ZahlungKategorisierungService
 
         // Find similar payments from the last 12 months
         $qb = $this->zahlungRepository->createQueryBuilder('z');
-        $qb->where('z.buchungspartner LIKE :partner')
+        $qb->join('z.dienstleister', 'd')
+            ->where('d.bezeichnung LIKE :partner')
             ->andWhere('z.kostenkonto IS NOT NULL')
-            ->andWhere('z.valuta >= :since')
+            ->andWhere('z.datum >= :since')
             ->andWhere('z.id != :currentId')
             ->andWhere('z.id IN (SELECT tenant.sourceId FROM ' . LegacyWegAssignment::class . ' tenant WHERE tenant.sourceType = :tenantSource AND tenant.weg = :tenantWeg)')
             ->setParameter('partner', '%' . $partner . '%')
@@ -529,7 +570,7 @@ class ZahlungKategorisierungService
             ->setParameter('currentId', $zahlung->getId() ?? 0)
             ->setParameter('tenantSource', LegacyWegSource::Zahlung)
             ->setParameter('tenantWeg', $weg)
-            ->orderBy('z.valuta', 'DESC')
+            ->orderBy('z.datum', 'DESC')
             ->setMaxResults(5);
 
         $results = $qb->getQuery()->getResult();
@@ -537,12 +578,11 @@ class ZahlungKategorisierungService
         $historicalData = [];
         foreach ($results as $payment) {
             $historicalData[] = [
-                'bezeichnung' => $payment->getBezeichnung(),
+                'date' => $payment->getDatum()?->format('Y-m-d'),
+                'purpose' => $payment->getBezeichnung(),
                 'partner' => $payment->getBuchungspartner(),
-                'betrag' => $payment->getBetrag(),
-                'kostenkonto' => $payment->getKostenkonto()?->getNummer(),
-                'kostenkonto_name' => $payment->getKostenkonto()?->getBezeichnung(),
-                'date' => $payment->getValuta()?->format('Y-m-d'),
+                'amount' => $payment->getBetrag(),
+                'kategorie' => $payment->getKostenkonto()?->getNummer() . ' - ' . $payment->getKostenkonto()?->getBezeichnung(),
             ];
         }
 
@@ -552,7 +592,7 @@ class ZahlungKategorisierungService
     /**
      * Get learning examples from user corrections for AI context.
      *
-     * @return list<array{bezeichnung: string, partner: string|null, betrag: string, suggested_kostenkonto: string|null, actual_kostenkonto: string|null, actual_kostenkonto_name: string|null, correction_type: string}>
+     * @return list<array{bezeichnung: string, partner: string|null, betrag: string, kostenkonto: string|null, bezeichnung_konto: string|null, was_corrected_from: string|null}>
      */
     private function getLearningExamples(Zahlung $zahlung, Weg $weg): array
     {
@@ -570,10 +610,9 @@ class ZahlungKategorisierungService
                 'bezeichnung' => $correction->getZahlungBezeichnung(),
                 'partner' => $correction->getZahlungPartner(),
                 'betrag' => $correction->getZahlungBetrag(),
-                'suggested_kostenkonto' => $correction->getSuggestedKostenkonto()?->getNummer(),
-                'actual_kostenkonto' => $correction->getActualKostenkonto()->getNummer(),
-                'actual_kostenkonto_name' => $correction->getActualKostenkonto()->getBezeichnung(),
-                'correction_type' => $correction->getCorrectionType(),
+                'kostenkonto' => $correction->getActualKostenkonto()->getNummer(),
+                'bezeichnung_konto' => $correction->getActualKostenkonto()->getBezeichnung(),
+                'was_corrected_from' => $correction->getSuggestedKostenkonto()?->getNummer(),
             ];
         }
 

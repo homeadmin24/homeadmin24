@@ -25,6 +25,7 @@ parameters:
         - migrations/Version20261023_H24aBankAccountTransactions.php
         - migrations/Version20261024_H24bSettlementAllocation.php
         - migrations/Version20261025_H25bLegacyBackfillBatch.php
+        - migrations/Version20261225_KostenkontoVorschlag.php
         - tools/diagnostics/SchemaSnapshot.php
     
     # Exclude problematic paths

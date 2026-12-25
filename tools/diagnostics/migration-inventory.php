@@ -77,6 +77,7 @@ $baselineMetadata = array_values(array_filter(
         App\Entity\LegacyWegAssignment::class,
         App\Entity\WegWirtschaftsplanConfig::class,
         App\Entity\AiQueryResponseWeg::class,
+        App\Entity\KostenkontoVorschlag::class,
         App\Entity\Accounting\AccountingPeriod::class,
         App\Entity\Accounting\AccountingPeriodStatusChange::class,
         App\Entity\Accounting\AccountingEntry::class,

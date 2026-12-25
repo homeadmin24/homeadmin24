@@ -12,6 +12,7 @@ use App\Entity\User;
 use App\Entity\Weg;
 use App\Entity\WegMembershipRecord;
 use App\Entity\Zahlung;
+use App\Repository\KostenkontoVorschlagRepository;
 use App\Repository\LegacyWegAssignmentRepository;
 use App\Repository\WegMembershipRecordRepository;
 use App\Repository\WegRepository;
@@ -109,7 +110,7 @@ final class BulkCategorizationAccessTest extends TestCase
         $controller = new ZahlungController();
         $controller->setContainer($container);
 
-        $response = $controller->bulkKategorisieren($request, $payments, $categorizer, $manager, new LegacyWegAccess($membershipAccess, $assignments, $wegRepository), $membershipAccess);
+        $response = $controller->bulkKategorisieren($request, $payments, $categorizer, $manager, new LegacyWegAccess($membershipAccess, $assignments, $wegRepository), $membershipAccess, $this->createMock(KostenkontoVorschlagRepository::class));
         self::assertSame(302, $response->getStatusCode());
     }
 }

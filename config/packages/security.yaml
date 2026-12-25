@@ -45,7 +45,7 @@ security:
         - { path: ^/admin, roles: ROLE_SUPER_ADMIN }
         - { path: ^/weg, roles: [ROLE_WEG_ADMIN, ROLE_PROPERTY_MANAGER, ROLE_SUPER_ADMIN] }
         - { path: ^/zahlung/new, roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }
-        - { path: ^/zahlung/.*/(edit|delete), roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }
+        - { path: ^/zahlung/.*/(edit|delete|bestaetigen|verwerfen), roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }
         - { path: ^/zahlung, roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_PROPERTY_MANAGER, ROLE_VIEWER, ROLE_SUPER_ADMIN] }
         - { path: ^/rechnung/new, roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }
         - { path: ^/rechnung/.*/(edit|delete), roles: [ROLE_WEG_ADMIN, ROLE_ACCOUNTANT, ROLE_SUPER_ADMIN] }

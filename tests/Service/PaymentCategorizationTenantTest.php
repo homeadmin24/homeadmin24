@@ -16,6 +16,7 @@ use App\Entity\Zahlung;
 use App\Entity\Zahlungskategorie;
 use App\Repository\KategorisierungCorrectionRepository;
 use App\Repository\KostenkontoRepository;
+use App\Repository\KostenkontoVorschlagRepository;
 use App\Repository\ZahlungRepository;
 use App\Repository\ZahlungskategorieRepository;
 use App\Service\OllamaService;
@@ -98,6 +99,7 @@ final class PaymentCategorizationTenantTest extends TestCase
             new KategorisierungCorrectionRepository($this->registry),
             $this->createMock(OllamaService::class),
             new NullLogger(),
+            new KostenkontoVorschlagRepository($this->registry),
         );
     }
 

@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Tests\Service;
 
 use App\Entity\Kostenkonto;
+use App\Entity\KostenkontoVorschlag;
 use App\Entity\Weg;
 use App\Entity\Zahlung;
 use App\Repository\KategorisierungCorrectionRepository;
 use App\Repository\KostenkontoRepository;
+use App\Repository\KostenkontoVorschlagRepository;
 use App\Repository\ZahlungRepository;
 use App\Repository\ZahlungskategorieRepository;
 use App\Service\OllamaService;
@@ -31,14 +33,17 @@ final class LegacyAiCategorizationContractTest extends TestCase
         $this->assertSame($account, $method->invoke($service, 'synthetic', 'synthetic', 'heizung'));
     }
 
-    public function testPublicLegacyPathStoresConfidenceAsDecimalStringWithoutWrites(): void
+    public function testAiResultIsOnlyStoredAsSuggestionAndLeavesThePaymentUnchanged(): void
     {
-        $account = (new Kostenkonto())->setNummer('synthetic');
+        $account = (new Kostenkonto())->setNummer('synthetic')->setIsActive(true);
         $accounts = $this->createMock(KostenkontoRepository::class);
         $accounts->expects($this->once())->method('findBy')->with(['isActive' => true])->willReturn([]);
         $accounts->expects($this->once())->method('findOneBy')->with(['nummer' => 'synthetic'])->willReturn($account);
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->expects($this->never())->method('persist');
+        $suggestion = null;
+        $entityManager->expects($this->once())->method('persist')->willReturnCallback(static function (object $entity) use (&$suggestion): void {
+            $suggestion = $entity;
+        });
         $entityManager->expects($this->never())->method('flush');
         $ai = $this->createMock(OllamaService::class);
         $ai->method('isEnabled')->willReturn(true);
@@ -48,14 +53,19 @@ final class LegacyAiCategorizationContractTest extends TestCase
         $service = new ZahlungKategorisierungService(
             $this->createMock(ZahlungskategorieRepository::class), $accounts, $entityManager,
             $this->createMock(ZahlungRepository::class), $this->createMock(KategorisierungCorrectionRepository::class),
-            $ai, new NullLogger(), true,
+            $ai, new NullLogger(), $this->createMock(KostenkontoVorschlagRepository::class), true,
         );
         $payment = (new Zahlung())->setBezeichnung('Synthetic payment')->setBetrag('-42.10')->setDatum(new \DateTime('2025-01-03'));
 
         $this->assertFalse($service->kategorisieren($payment, $this->weg()), 'Still not fully categorized without a main category.');
-        $this->assertSame($account, $payment->getKostenkonto());
-        $this->assertSame('0.80', $payment->getAiConfidence());
-        $this->assertSame('Synthetic suggestion', $payment->getAiReasoning());
+        $this->assertNull($payment->getKostenkonto());
+        $this->assertNull($payment->getAiConfidence());
+        $this->assertNull($payment->getAiReasoning());
+        $this->assertInstanceOf(KostenkontoVorschlag::class, $suggestion);
+        $this->assertSame($payment, $suggestion->getZahlung());
+        $this->assertSame($account, $suggestion->getKostenkonto());
+        $this->assertSame('0.80', $suggestion->getConfidence());
+        $this->assertSame('Synthetic suggestion', $suggestion->getReasoning());
         $this->assertSame('-42.10', $payment->getBetrag());
     }
 
@@ -117,6 +127,7 @@ final class LegacyAiCategorizationContractTest extends TestCase
             $corrections,
             $ai,
             new NullLogger(),
+            $this->createMock(KostenkontoVorschlagRepository::class),
         );
         $payment = (new Zahlung())->setBezeichnung('Synthetic payment');
         if (null !== $amount) {

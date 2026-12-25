@@ -280,7 +280,27 @@
                                         {% endif %}
                                     </td>
                                     <td>{{ zahlung.hauptkategorie ? zahlung.hauptkategorie.name : '' }}</td>
-                                    <td>{{ zahlung.kostenkonto ? zahlung.kostenkonto.bezeichnung : '' }}</td>
+                                    <td>
+                                        {{ zahlung.kostenkonto ? zahlung.kostenkonto.bezeichnung : '' }}
+                                        {% set vorschlag = kontoVorschlaege[zahlung.id]|default(null) %}
+                                        {% if vorschlag %}
+                                            <div class="text-xs text-purple-700 dark:text-purple-300" title="{{ vorschlag.reasoning }}">
+                                                <i class="fas fa-brain mr-1"></i>KI-Vorschlag: {{ vorschlag.kostenkonto.nummer }} - {{ vorschlag.kostenkonto.bezeichnung }} ({{ (vorschlag.confidence * 100)|round }} %)
+                                            </div>
+                                            {% if zahlung.id in writableZahlungIds %}
+                                                <div class="flex space-x-2 mt-1">
+                                                    <form method="POST" action="{{ path('app_kostenkonto_vorschlag_bestaetigen', {'id': vorschlag.id}) }}">
+                                                        <input type="hidden" name="_token" value="{{ csrf_token('kostenkonto_vorschlag_' ~ vorschlag.id) }}">
+                                                        <button type="submit" class="text-green-600 hover:text-green-800 dark:text-green-400 text-xs border border-green-600 rounded px-2 py-1">Bestätigen</button>
+                                                    </form>
+                                                    <form method="POST" action="{{ path('app_kostenkonto_vorschlag_verwerfen', {'id': vorschlag.id}) }}">
+                                                        <input type="hidden" name="_token" value="{{ csrf_token('kostenkonto_vorschlag_' ~ vorschlag.id) }}">
+                                                        <button type="submit" class="text-red-600 hover:text-red-800 dark:text-red-400 text-xs border border-red-600 rounded px-2 py-1">Verwerfen</button>
+                                                    </form>
+                                                </div>
+                                            {% endif %}
+                                        {% endif %}
+                                    </td>
                                     <td>
                                         {% if zahlung.rechnung %}
                                             <div class="text-center">
