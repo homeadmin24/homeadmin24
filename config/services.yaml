@@ -52,6 +52,14 @@ services:
         arguments:
             $projectDir: '%kernel.project_dir%'
 
+    App\Service\Accounting\BankExportEvidenceFinder:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
+    App\Service\Accounting\PeriodTakeoverService:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
     App\Service\Accounting\DocumentVersionStorage:
         arguments:
             $projectDir: '%kernel.project_dir%'
