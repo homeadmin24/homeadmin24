@@ -40,6 +40,7 @@ use App\Repository\WegMembershipRecordRepository;
 use App\Security\WegMembershipAccess;
 use App\Service\Accounting\AccountingPeriodLifecycle;
 use App\Service\Accounting\CanonicalAccountingPeriodReadiness;
+use App\Service\Accounting\EntryEvidenceCheck;
 use App\Service\Accounting\LegacyPeriodSourceReader;
 use App\Service\Accounting\SettlementAllocationService;
 use App\Tests\Support\RepositoryContainer;
@@ -97,7 +98,7 @@ final class AccountingPeriodReadinessTest extends TestCase
         $this->security->method('getUser')->willReturn($this->user);
         $this->access = new WegMembershipAccess($this->security, new WegMembershipRecordRepository($this->registry));
         $reader = new LegacyPeriodSourceReader($this->manager, new LegacyWegAssignmentRepository($this->registry), '/tmp');
-        $this->readiness = new CanonicalAccountingPeriodReadiness($this->manager, $reader, new LegacyBackfillPreviewPlanner());
+        $this->readiness = new CanonicalAccountingPeriodReadiness($this->manager, $reader, new LegacyBackfillPreviewPlanner(), new EntryEvidenceCheck($this->manager));
         $this->lifecycle = new AccountingPeriodLifecycle($this->manager, $this->security, $this->access, $this->readiness);
     }
 

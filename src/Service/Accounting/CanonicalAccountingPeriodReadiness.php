@@ -10,12 +10,10 @@ use App\Accounting\Comparison\LegacyCanonicalInvoiceAmountComparator;
 use App\Accounting\Comparison\LegacyCanonicalSourceComparator;
 use App\Accounting\Value\AccountingEntryField;
 use App\Accounting\Value\AccountingPeriodReadiness;
-use App\Accounting\Value\EvidenceSourceType;
 use App\Accounting\Value\LegacyWegSource;
 use App\Accounting\Value\ReviewStatus;
 use App\Accounting\Value\SettlementAllocationStatus;
 use App\Entity\Accounting\AccountingEntry;
-use App\Entity\Accounting\AccountingEntryEvidence;
 use App\Entity\Accounting\AccountingEntryInvoiceLink;
 use App\Entity\Accounting\AccountingEntryPaymentAllocation;
 use App\Entity\Accounting\AccountingPeriod;
@@ -41,6 +39,7 @@ final readonly class CanonicalAccountingPeriodReadiness implements AccountingPer
         private EntityManagerInterface $entityManager,
         private LegacyPeriodSourceReader $sources,
         private LegacyBackfillPreviewPlanner $planner,
+        private EntryEvidenceCheck $evidence,
     ) {
     }
 
@@ -66,16 +65,7 @@ final readonly class CanonicalAccountingPeriodReadiness implements AccountingPer
             }
         }
 
-        $proven = [];
-        if ([] !== $confirmed) {
-            foreach ($this->entityManager->getRepository(AccountingEntryEvidence::class)->findBy(['entry' => array_values($confirmed)]) as $link) {
-                $reference = $link->getEvidenceReference();
-                // A stored document without a reviewed value proves nothing about the field.
-                if (null !== $reference->getExtractedValue() && EvidenceSourceType::LegacyIncomplete !== $reference->getSourceType()) {
-                    $proven[(int) $link->getEntry()->getId()][$link->getField()->value] = true;
-                }
-            }
-        }
+        $proven = $this->evidence->proven(array_values($confirmed));
         $withoutAmount = array_filter(array_keys($confirmed), static fn (int $id): bool => !isset($proven[$id][AccountingEntryField::Amount->value]));
         $withoutDate = array_filter(array_keys($confirmed), static fn (int $id): bool => !isset($proven[$id][AccountingEntryField::BookingDate->value]));
 
@@ -97,17 +87,34 @@ final readonly class CanonicalAccountingPeriodReadiness implements AccountingPer
         $transactionIds = array_filter(array_column($plan['rows'], 'settlement_candidate_id'));
         $transactions = [] === $transactionIds ? [] : $this->entityManager->getRepository(BankTransaction::class)->findBy(['id' => array_values($transactionIds)]);
 
-        $problems = ['unusable' => [], 'missing' => [], 'changed' => [], 'unconfirmed' => [], 'amount' => [], 'bank' => []];
-        $versions = [];
+        $problems = ['unusable' => [], 'missing' => [], 'changed' => [], 'unconfirmed' => [], 'amount' => [], 'bank' => [], 'gone' => []];
+        $versions = $accepted = [];
         foreach ($plan['rows'] as $row) {
             if ('rejected' === $row['decision'] && !\in_array($row['reason'], self::NOT_THIS_PERIOD, true)) {
                 $problems['unusable'][] = $this->source($row);
             } elseif ('accepted' === $row['decision'] && 'payment' === $row['source_type']) {
                 $versions[$row['source_id']] = $row['source_sha256'];
             }
+            if ('accepted' === $row['decision']) {
+                $accepted['payment' === $row['source_type'] ? 'zahlung' : 'rechnung'][$row['source_id']] = true;
+            }
         }
         foreach ((new LegacyCanonicalSourceComparator())->compare($period, $plan, $mappings)['differences'] as $difference) {
             $problems['source_changed' === $difference['code'] ? 'changed' : 'missing'][] = $this->source($difference);
+        }
+        $origins = [];
+        foreach ($mappings as $mapping) {
+            $entry = $mapping->getEntry();
+            if ($entry->getPeriod()->getId() === $period->getId() && \in_array($entry->getReviewStatus(), [ReviewStatus::Proposed, ReviewStatus::Confirmed], true)) {
+                $origins[(int) $entry->getId()][$mapping->getSourceType()->value][$mapping->getSourceId()] = true;
+            }
+        }
+        foreach ($origins as $entryId => $types) {
+            // An entry made from a payment also carries the invoice, but only the payment justifies it.
+            $type = isset($types['zahlung']) ? 'zahlung' : 'rechnung';
+            if ([] === array_intersect_key($types[$type], $accepted[$type] ?? [])) {
+                $problems['gone'][] = $entryId;
+            }
         }
         // The invoice comparison checks the entry itself; payments need the same check here.
         foreach ($mappings as $mapping) {
@@ -135,6 +142,7 @@ final readonly class CanonicalAccountingPeriodReadiness implements AccountingPer
             $this->describe('Zuordnung, Datum oder Betrag unklar', $problems['unusable']),
             $this->describe('Noch nicht als Buchung übernommen', $problems['missing']),
             $this->describe('Nach der Übernahme geändert', $problems['changed']),
+            $this->describe('Buchungen, deren Zahlung oder Rechnung nicht mehr zu dieser Periode gehört', $problems['gone']),
             $this->describe('Zugehörige Buchung nicht bestätigt', $problems['unconfirmed']),
             $this->describe('Rechnungsbetrag nicht vollständig durch Buchungen gedeckt', $problems['amount']),
             $this->describe('Zahlung stimmt nicht mit dem Bankumsatz überein', $problems['bank']),
