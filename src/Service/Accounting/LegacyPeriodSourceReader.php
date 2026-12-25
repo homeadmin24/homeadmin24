@@ -64,7 +64,7 @@ final readonly class LegacyPeriodSourceReader
             ->where('payment.id IN (SELECT assignment.sourceId FROM ' . LegacyWegAssignment::class . ' assignment WHERE assignment.sourceType = :sourceType AND assignment.weg = :weg)')
             ->andWhere('(payment.datum BETWEEN :start AND :end OR payment.abrechnungsjahrZuordnung = :year)')
             ->setParameter('weg', $parameters['weg'])->setParameter('sourceType', $parameters['sourceType'])
-            ->setParameter('start', $parameters['start'])->setParameter('end', $parameters['end'])
+            ->setParameter('start', $parameters['start'], Types::DATE_IMMUTABLE)->setParameter('end', $parameters['end'], Types::DATE_IMMUTABLE)
             ->setParameter('year', $parameters['year'])->getQuery()->getResult();
         $unassigned = $this->entityManager->createQueryBuilder()
             ->select('payment')->from(Zahlung::class, 'payment')->leftJoin('payment.eigentuemer', 'unit')
@@ -72,7 +72,7 @@ final readonly class LegacyPeriodSourceReader
             ->andWhere('payment.id NOT IN (SELECT assignment.sourceId FROM ' . LegacyWegAssignment::class . ' assignment WHERE assignment.sourceType = :sourceType)')
             ->andWhere('(payment.datum BETWEEN :start AND :end OR payment.abrechnungsjahrZuordnung = :year)')
             ->setParameter('weg', $parameters['weg'])->setParameter('sourceType', $parameters['sourceType'])
-            ->setParameter('start', $parameters['start'])->setParameter('end', $parameters['end'])
+            ->setParameter('start', $parameters['start'], Types::DATE_IMMUTABLE)->setParameter('end', $parameters['end'], Types::DATE_IMMUTABLE)
             ->setParameter('year', $parameters['year'])->getQuery()->getResult();
         $sources = [];
         foreach (array_merge($assigned, $unassigned) as $payment) {

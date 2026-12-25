@@ -72,6 +72,25 @@ final class CanonicalHgaReportServiceTest extends TestCase
         self::assertSame($snapshot->getCreatedAt(), $tenant['calculation_date']);
     }
 
+    /** @dataProvider reportTypes */
+    public function testPaymentsOnTheFirstDayOfTheYearCount(string $type): void
+    {
+        [$service, $period, $actor, $payload] = $this->fixture();
+        foreach ([0, 1] as $index) {
+            $payload['accounting_payments'][$index]['metadata'] = ['datum' => '2025-01-01', 'abrechnungsjahr_zuordnung' => null] + $payload['accounting_payments'][$index]['metadata'];
+        }
+        $report = $service->generate($this->snapshot($period, $actor, $payload), $type)['reports']['0001'];
+        self::assertSame(123.45, $report['costs']['gesamtkosten']);
+        self::assertSame(100.0, $report['payments']['ist']);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function reportTypes(): iterable
+    {
+        yield 'owner' => ['eigentuemer'];
+        yield 'tenant' => ['mieter'];
+    }
+
     public function testUnknownReportTypeIsRejected(): void
     {
         [$service, $period, $actor, $payload] = $this->fixture();

@@ -149,6 +149,7 @@ final readonly class AccountingHgaInputSnapshotService
             $basis = match (true) {
                 AccountingEntryType::Expense === $entry->getEntryType() && AccountingCategory::OperatingCost === $entry->getCategory() => 'cost_from_bank_movement',
                 AccountingEntryType::Income === $entry->getEntryType() && AccountingCategory::Income === $entry->getCategory(),
+                AccountingEntryType::ReserveMovement === $entry->getEntryType() && AccountingCategory::Reserve === $entry->getCategory(),
                 AccountingEntryType::Transfer === $entry->getEntryType() && AccountingCategory::Transfer === $entry->getCategory() => 'bank_movement',
                 default => throw new \DomainException('Canonical entry category does not define an HGA payment sign basis.'),
             };
