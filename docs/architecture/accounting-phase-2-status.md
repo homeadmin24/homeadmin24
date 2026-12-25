@@ -944,8 +944,7 @@ Vorschau. Bei den Eigentümerabrechnungen weicht eine Einzelposition um einen Ce
 Die Referenz bleibt unverändert, der Unterschied ist privat getrennt gelistet.
 
 Gerundete Einzelpositionen können weiterhin um wenige Cents von der einmal gerundeten
-Summe abweichen. Eine Verteilung solcher Restcents nach ADR 0001 ist nicht umgesetzt
-und bleibt eine fachliche Entscheidung.
+Summe abweichen. Das ist so entschieden, siehe „Fachliche Entscheidungen“.
 
 Die Mieterabrechnung liegt unter `/abrechnung/accounting/{snapshotId}/{nummer}/mieter`.
 Sie zählt wie bisher nach zugeordnetem Abrechnungsjahr statt nach Zahlungsdatum.
@@ -968,16 +967,28 @@ Der Vergleich hat zwei Fehler der Vorschau gefunden, beide sind behoben:
 
 Verbleibende Unterschiede:
 
-- Ein Cent an sechs Abrechnungen. Alle Beträge liegen genau auf einem halben Cent, den Float
+- Ein Cent an drei Abrechnungen. Alle Beträge liegen genau auf einem halben Cent, den Float
   abgerundet oder erst im Saldo gerundet hatte.
 - Die bestehende HGA hält eine genau bezahlte Vorauszahlung in einem Fall für unterdeckt und druckt
   deshalb eine Jahresabgrenzung von 0,00 €. Die Vorschau druckt sie nicht.
 - Die bestehende HGA zählt simulierte Zahlungen in einigen Vermögenswerten mit. Keine Vorlage druckt
   diese Werte.
 
-Beide Rechnungen gleich, aber fachlich zu klären: Kosten mit Zahlungsdatum 31. Dezember stehen in
-keiner Eigentümerabrechnung. Die Abfrage endet am 30. Dezember, das nächste Jahr beginnt am
-1. Januar. Einnahmen vom 31. Dezember zählen dagegen.
+### H2.6 – Fachliche Entscheidungen (25.12.2026)
+
+Vom Nutzer entschieden:
+
+- **Kosten vom 31. Dezember zählen im alten Jahr.** Bisher endete die Abfrage der
+  Eigentümerabrechnung am 30. Dezember, diese Kosten standen in keinem Jahr. Die bestehende HGA und
+  die Vorschau enden jetzt am 31. Dezember, ebenso die Vermögensabgrenzung ohne gespeichertes
+  Periodenende. Ein gespeichertes Periodenende gilt weiter. Die acht Abrechnungen 2025 sind
+  unverändert. Bei einer neu erzeugten Eigentümerabrechnung 2024 ändert sich nur die
+  Vermögensabgrenzung, nicht Kosten oder Saldo.
+- **Der eine Cent bei einer Einzelposition ist gewollt.** Die Vorschau rundet den halben Cent auf.
+  Die verschickte Abrechnung bleibt die Referenz, der Unterschied bleibt dort getrennt gelistet.
+- **Rundungsreste bleiben wie bisher.** Gerundete Einzelpositionen dürfen um wenige Cents von der
+  einmal gerundeten Summe abweichen, Restcents werden nicht verteilt. Der Rundungsvorschlag in
+  ADR 0001 ist damit für die Hausgeldabrechnung nicht übernommen.
 
 ### H2.6 – Texte und Umlageschlüssel 2025 (25.12.2026)
 
@@ -1007,9 +1018,7 @@ Es fehlen:
 
 1. Ein Weg in der Anwendung, um eine Eingabeversion anzulegen und die Vorschau zu öffnen.
    `AccountingHgaInputSnapshotService` wird bisher nur von Tests aufgerufen.
-2. Fachliche Entscheidungen: Restcents verteilen oder wie bisher ausweisen, die
-   Abweichung von einem Cent annehmen, Kosten vom 31. Dezember zuordnen, ADR 0001 und 0002
-   freigeben (noch Entwurf).
+2. Die Freigabe von ADR 0001 und 0002 (noch Entwurf).
 3. Die gehostete CI, die einen Push braucht.
 
 ## H2.1b – Vollständigkeitsprüfung und Periodenabschluss (25.12.2026)
