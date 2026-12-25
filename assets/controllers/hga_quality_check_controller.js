@@ -105,7 +105,7 @@ export default class extends Controller {
                             ${this.getStatusText(data.status)}
                         </h4>
                         <p class="text-sm text-${color}-700 dark:text-${color}-300">
-                            Geprüft mit: ${provider === 'ollama' ? 'Ollama (lokal)' : 'Claude (Cloud)'}
+                            Ergebnis der regelbasierten Prüfungen. Erläuterung: ${provider === 'ollama' ? 'Ollama (lokal)' : 'Claude (Cloud)'}
                         </p>
                     </div>
                 </div>
@@ -127,7 +127,7 @@ export default class extends Controller {
                 <div class="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
                     <p class="text-sm text-blue-700 dark:text-blue-300">
                         <i class="fas fa-info-circle mr-2"></i>
-                        ${data.user_feedback_injected} frühere Benutzermeldungen wurden in die KI-Analyse einbezogen
+                        ${data.user_feedback_injected} frühere Benutzermeldungen wurden in die KI-Erläuterung einbezogen
                     </p>
                 </div>
             ` : ''}
@@ -192,8 +192,11 @@ export default class extends Controller {
         return `
             <div class="mb-6">
                 <h4 class="text-lg font-semibold text-gray-900 dark:text-white mb-3">
-                    <i class="fas fa-brain mr-2"></i>KI-Analyse
+                    <i class="fas fa-brain mr-2"></i>KI-Erläuterung
                 </h4>
+                <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">
+                    Unverbindliche Hinweise. Sie ändern das Prüfergebnis nicht.
+                </p>
 
                 ${aiAnalysis.summary ? `
                     <div class="bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded-lg p-4 mb-4">
@@ -213,21 +216,15 @@ export default class extends Controller {
                 ${aiAnalysis.issues_found && aiAnalysis.issues_found.length > 0 ? `
                     <div class="space-y-3">
                         ${aiAnalysis.issues_found.map(issue => {
-                            const severityColors = {
-                                'critical': 'red',
-                                'high': 'orange',
-                                'medium': 'yellow',
-                                'low': 'blue'
-                            };
-                            const color = severityColors[issue.severity] || 'yellow';
+                            const color = 'purple';
 
                             return `
                             <div class="bg-${color}-50 dark:bg-${color}-900/20 border border-${color}-200 dark:border-${color}-800 rounded-lg p-4">
                                 <div class="flex items-start mb-2">
-                                    <i class="fas fa-exclamation-triangle text-${color}-600 dark:text-${color}-400 mt-1 mr-2"></i>
+                                    <i class="fas fa-info-circle text-${color}-600 dark:text-${color}-400 mt-1 mr-2"></i>
                                     <div class="flex-1">
                                         <h6 class="font-medium text-${color}-900 dark:text-${color}-100 mb-1">
-                                            ${issue.issue || issue.category || 'Problem gefunden'}
+                                            ${issue.issue || issue.category || 'Hinweis'}
                                         </h6>
                                         ${issue.details ? `
                                             <p class="text-sm text-${color}-800 dark:text-${color}-200 mb-2">

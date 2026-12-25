@@ -12,10 +12,12 @@ use App\Service\OllamaService;
 use Psr\Log\LoggerInterface;
 
 /**
- * AI-powered quality checks for HGA documents.
+ * Rule-based quality checks for HGA documents with an optional AI explanation.
+ *
+ * The rules alone decide status and severity. The AI text is informational.
  *
  * @phpstan-type LegacyCheck array{category: string, severity: 'critical'|'high'|'medium'|'low', status: 'pass'|'fail'|'warning', message: string, details: array<array-key, mixed>}
- * @phpstan-type LegacyAnalysis array{overall_assessment: string, confidence: float, issues_found: array<array-key, mixed>, summary: string}
+ * @phpstan-type AiExplanation array{summary: string, confidence: float|null, issues_found: list<array<string, string>>}
  */
 class HgaQualityCheckService
 {
@@ -39,7 +41,7 @@ class HgaQualityCheckService
      *   provider: string,
      *   processing_time: float,
      *   checks: list<LegacyCheck>,
-     *   ai_analysis: LegacyAnalysis|null,
+     *   ai_analysis: AiExplanation|null,
      *   user_feedback_injected: int
      * }
      */
@@ -62,7 +64,7 @@ class HgaQualityCheckService
         $checks = array_merge($checks, $this->checkCalculationPlausibility($hgaData));
         $checks = array_merge($checks, $this->checkCompliance($hgaData));
 
-        // Determine overall status from rule-based checks
+        // The rule-based checks alone determine the status.
         $status = $this->determineOverallStatus($checks);
 
         // Get recent user feedback for AI context
@@ -70,20 +72,13 @@ class HgaQualityCheckService
             ? $this->feedbackRepository->getRecentIssuesForWeg($dokument->getWeg(), 10)
             : [];
 
-        // Run AI analysis
+        // The AI only explains the result, it cannot change it.
         $aiAnalysis = $this->runAIAnalysis(
             $hgaData,
             $checks,
             $provider,
             $userFeedback
         );
-
-        // Update status based on AI findings
-        if ($aiAnalysis && 'critical' === $aiAnalysis['overall_assessment']) {
-            $status = 'critical';
-        } elseif ($aiAnalysis && 'warning' === $aiAnalysis['overall_assessment'] && 'pass' === $status) {
-            $status = 'warning';
-        }
 
         $processingTime = microtime(true) - $startTime;
 
@@ -381,7 +376,7 @@ class HgaQualityCheckService
      * @param string                   $provider     'ollama' or 'claude'
      * @param list<HgaQualityFeedback> $userFeedback Recent user-reported issues
      *
-     * @return LegacyAnalysis|null
+     * @return AiExplanation|null
      */
     private function runAIAnalysis(
         array $hgaData,
@@ -409,7 +404,7 @@ class HgaQualityCheckService
                     'response_received' => true,
                 ]);
 
-                return $response;
+                return $this->explanationOnly($response);
             }
 
             // Claude (Anthropic API)
@@ -427,7 +422,7 @@ class HgaQualityCheckService
                     'response_received' => true,
                 ]);
 
-                return $response;
+                return $this->explanationOnly($response);
             }
 
             // Helpful error for typos
@@ -451,6 +446,40 @@ class HgaQualityCheckService
 
             return null;
         }
+    }
+
+    /**
+     * Keep only explanatory text. Any status, assessment or severity in the
+     * provider answer is dropped, so it can neither be shown nor stored as a result.
+     *
+     * @param array<array-key, mixed> $response
+     *
+     * @return AiExplanation
+     */
+    private function explanationOnly(array $response): array
+    {
+        $confidence = $response['confidence'] ?? null;
+        $issues = [];
+        foreach (\is_array($response['issues_found'] ?? null) ? $response['issues_found'] : [] as $issue) {
+            if (!\is_array($issue)) {
+                continue;
+            }
+            $texts = [];
+            foreach (['category', 'issue', 'details', 'recommendation'] as $field) {
+                if (\is_string($issue[$field] ?? null)) {
+                    $texts[$field] = $issue[$field];
+                }
+            }
+            if ([] !== $texts) {
+                $issues[] = $texts;
+            }
+        }
+
+        return [
+            'summary' => \is_string($response['summary'] ?? null) ? $response['summary'] : '',
+            'confidence' => (\is_float($confidence) || \is_int($confidence)) && $confidence >= 0 && $confidence <= 1 ? (float) $confidence : null,
+            'issues_found' => $issues,
+        ];
     }
 
     /**
@@ -531,7 +560,7 @@ class HgaQualityCheckService
         }
 
         return <<<PROMPT
-Analysiere diese Hausgeldabrechnung auf Fehler und Auffälligkeiten:{$userFeedbackContext}
+Erkläre das Ergebnis der regelbasierten Prüfung dieser Hausgeldabrechnung:{$userFeedbackContext}
 
 EINHEIT:
 - Nummer: {$einheitNummer}
@@ -563,15 +592,14 @@ STEUERLICH ABSETZBAR (§35a EStG):
 - Gesamt absetzbar: {$taxDeductibleTotal} EUR
 - Steuerermäßigung: {$taxReduction} EUR
 
-BEREITS ERKANNTE PROBLEME:
+ERGEBNIS DER REGELBASIERTEN PRÜFUNG:
 {$failedChecksList}
 
 AUFGABE:
-1. Prüfe die Plausibilität aller Beträge
-2. Identifiziere ungewöhnliche Muster oder Anomalien
-3. Bewerte die Vollständigkeit der Daten
-4. Erkenne mögliche Berechnungsfehler
-5. Gib konkrete Handlungsempfehlungen
+1. Erkläre die gemeldeten Probleme verständlich
+2. Nenne weitere Auffälligkeiten nur als Hinweis, den ein Mensch prüfen muss
+3. Gib konkrete Handlungsempfehlungen
+4. Vergib keinen Prüfstatus, keine Gesamtbewertung und keinen Schweregrad. Darüber entscheiden allein die Regeln.
 
 WICHTIG:
 - Heizkosten sollten typisch zwischen €800-€2000 pro Einheit/Jahr liegen
@@ -581,18 +609,16 @@ WICHTIG:
 
 Antworte NUR mit gültigem JSON:
 {
-    "overall_assessment": "pass" | "warning" | "critical",
     "confidence": 0.0-1.0,
     "issues_found": [
         {
             "category": "data_completeness" | "calculation" | "pattern" | "compliance",
-            "severity": "critical" | "high" | "medium" | "low",
             "issue": "Kurzbeschreibung",
             "details": "Ausführliche Erklärung",
             "recommendation": "Was sollte korrigiert werden"
         }
     ],
-    "summary": "Zusammenfassung der Qualitätsprüfung in 2-3 Sätzen"
+    "summary": "Erklärung des Prüfergebnisses in 2-3 Sätzen"
 }
 PROMPT;
     }

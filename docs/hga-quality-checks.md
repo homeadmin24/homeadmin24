@@ -13,7 +13,7 @@
 ## Feature Behavior
 - Scope: Definiert AI-gestuetzte Pre-Flight-Qualitaetspruefung fuer HGA-Dokumente vor Versand.
 - Inputs/Outputs: Input ist `Dokument.hgaData` + optionales Feedback; Output sind Findings, Scores und Handlungshinweise.
-- Invarianten: Rule-based Checks laufen immer, AI-Checks ergaenzen nur; fehlende AI darf den Basis-Flow nicht blockieren.
+- Invarianten: Rule-based Checks laufen immer und bestimmen Status und Schweregrad allein. Die KI erklaert nur; Status, Bewertung und Schweregrad aus ihrer Antwort werden verworfen; fehlende AI darf den Basis-Flow nicht blockieren.
 - Akzeptanz: Kritische Auffaelligkeiten werden reproduzierbar erkannt, und Feedback kann in spaetere Analysen einfliessen.
 
 ## Operational Runbook
@@ -36,7 +36,7 @@ AI-powered pre-flight quality checks for Hausgeldabrechnung (HGA) documents befo
 ### Key Features
 
 - Optional dual-provider support: externally hosted Ollama or Claude
-- Rule-based + AI checks combined
+- Rule-based checks with an optional, non-binding AI explanation
 - User feedback collection with prompt injection
 - Feedback repository queries ready for admin dashboard
 
@@ -176,7 +176,7 @@ HgaQualityFeedback
 - 35a EStG tax deduction correctly calculated (<= 20% of eligible costs)
 - Distribution keys consistently applied
 
-### 4. AI Pattern Detection
+### 4. AI Explanation (non-binding, no effect on the status)
 
 - Unusual cost patterns
 - Year-over-year anomalies
@@ -210,6 +210,8 @@ http://127.0.0.1:8000/dokument/102/quality-check-debug
 ```
 
 ### Understanding Results
+
+The status comes from the rule-based checks only.
 
 | Status | Meaning |
 |--------|---------|

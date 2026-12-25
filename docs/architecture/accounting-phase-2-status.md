@@ -349,6 +349,14 @@ Korrektur-/Historikfelder passen zudem nicht vollständig zu den Promptformatter
 diese semantische Altlast ist noch nicht migriert. Übrige Provideroutputs sind
 dadurch nicht als schema-validiert bewertet.
 
+Nachtrag 25.12.2026: Die KI schreibt kein Kostenkonto mehr in eine Zahlung. Sie
+legt einen `KostenkontoVorschlag` an, den eine Person mit Schreibrecht bestätigt
+oder verwirft. Die Tabelle ist eigenständig, damit `zahlung` und die geprüften
+Metadaten bestehender HGA-Snapshots unverändert bleiben. Die Historikabfrage
+nutzt jetzt vorhandene Felder, und Historik- sowie Korrekturbeispiele passen zu
+den Promptformattern. In der HGA-Qualitätsprüfung bestimmen allein die Regeln
+Status und Schweregrad; die KI liefert nur eine gekennzeichnete Erläuterung.
+
 ## Redundante Legacy-Checks charakterisiert
 
 CSV-Upload prüft den tatsächlichen UploadedFile-Typ statt einer falschen Non-null-

@@ -165,12 +165,7 @@ class OllamaService
      *
      * @param string $prompt The analysis prompt with complete HGA context
      *
-     * @return array{
-     *   overall_assessment: string,
-     *   confidence: float,
-     *   issues_found: array<array-key, mixed>,
-     *   summary: string
-     * }
+     * @return array<array-key, mixed> unvalidated provider payload; explanation only, never a check result
      */
     public function analyzeHgaQuality(string $prompt): array
     {
