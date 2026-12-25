@@ -57,6 +57,28 @@ final class CanonicalHgaReportServiceTest extends TestCase
         self::assertSame(2, $result['provenance']['payment_count']);
     }
 
+    public function testTenantReportCountsByAssignedYearInsteadOfPaymentDate(): void
+    {
+        [$service, $period, $actor, $payload] = $this->fixture();
+        $payload['accounting_payments'][0]['metadata']['abrechnungsjahr_zuordnung'] = 2024;
+        $snapshot = $this->snapshot($period, $actor, $payload);
+
+        $owner = $service->generate($snapshot)['reports']['0001'];
+        $tenant = $service->generate($snapshot, 'mieter')['reports']['0001'];
+        self::assertSame('mieter', $tenant['reportType']);
+        self::assertSame(123.45, $owner['costs']['gesamtkosten']);
+        self::assertSame(0.0, $tenant['costs']['gesamtkosten']);
+        self::assertSame(30.0, $tenant['exact_totals_mieter']['umlagefaehig']);
+        self::assertSame($snapshot->getCreatedAt(), $tenant['calculation_date']);
+    }
+
+    public function testUnknownReportTypeIsRejected(): void
+    {
+        [$service, $period, $actor, $payload] = $this->fixture();
+        $this->expectException(\InvalidArgumentException::class);
+        $service->generate($this->snapshot($period, $actor, $payload), 'verwalter');
+    }
+
     public function testChangingCanonicalEntryAmountChangesReportAndAssessment(): void
     {
         [$service, $period, $actor, $payload] = $this->fixture();

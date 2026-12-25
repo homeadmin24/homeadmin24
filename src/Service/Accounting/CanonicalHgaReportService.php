@@ -45,9 +45,16 @@ final readonly class CanonicalHgaReportService
     {
     }
 
-    /** @return array<string, mixed> */
-    public function generate(AccountingHgaInputSnapshot $snapshot): array
+    /**
+     * @param string $reportType 'eigentuemer' counts by payment date, 'mieter' by assigned year
+     *
+     * @return array<string, mixed>
+     */
+    public function generate(AccountingHgaInputSnapshot $snapshot, string $reportType = 'eigentuemer'): array
     {
+        if (!\in_array($reportType, ['eigentuemer', 'mieter'], true)) {
+            throw new \InvalidArgumentException('Unknown report type.');
+        }
         $this->access->assertAllowed($snapshot->getPeriod()->getWeg(), AccountingPermission::Read);
         $snapshot->assertIntegrity();
         if ('hga-input-v1' !== $snapshot->getSchemaVersion()) {
@@ -89,7 +96,7 @@ final readonly class CanonicalHgaReportService
             $reports = [];
             $units = [];
             foreach ((new WegEinheitRepository($registry))->findBy(['weg' => $wegId], ['nummer' => 'ASC']) as $unit) {
-                $report = $service->generateReportData($unit, $year, 'eigentuemer');
+                $report = $service->generateReportData($unit, $year, $reportType);
                 $report['calculation_date'] = $snapshot->getCreatedAt();
                 $reports[$unit->getNummer()] = $report;
                 $units[$unit->getNummer()] = $unit;

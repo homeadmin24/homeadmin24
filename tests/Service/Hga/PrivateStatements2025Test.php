@@ -96,17 +96,20 @@ final class PrivateStatements2025Test extends KernelTestCase
         $expected = $this->json($directory . '/amounts.private.json');
         $actual = [];
         $differences = [];
-        foreach ($this->preview($this->json($directory . '/data.private.json')) as $number => $report) {
-            $statement = $number . '_eigentuemer';
-            $actual[$statement] = $this->amounts($twig->render(self::TEMPLATES['eigentuemer'], ['data' => $report, 'generatedAt' => new \DateTime('2026-04-29'), 'accountingDraft' => true, 'renderer' => 'chrome']));
-            self::assertCount(\count($expected[$statement]), $actual[$statement], $statement);
-            foreach ($expected[$statement] as $position => $amount) {
-                if ($amount !== $actual[$statement][$position]) {
-                    $differences[$statement][] = ['position' => $position + 1, 'sent' => $amount, 'exact' => $actual[$statement][$position]];
+        $tables = $this->json($directory . '/data.private.json');
+        foreach (self::TEMPLATES as $type => $template) {
+            foreach ($this->preview($tables, $type) as $number => $report) {
+                $statement = $number . '_' . $type;
+                $actual[$statement] = $this->amounts($twig->render($template, ['data' => $report, 'generatedAt' => new \DateTime('2026-04-29'), 'accountingDraft' => true, 'renderer' => 'chrome']));
+                self::assertCount(\count($expected[$statement]), $actual[$statement], $statement);
+                foreach ($expected[$statement] as $position => $amount) {
+                    if ($amount !== $actual[$statement][$position]) {
+                        $differences[$statement][] = ['position' => $position + 1, 'sent' => $amount, 'exact' => $actual[$statement][$position]];
+                    }
                 }
             }
         }
-        self::assertCount(4, $actual);
+        self::assertCount(8, $actual);
         self::assertSame($this->json($directory . '/preview-differences.private.json'), $differences);
     }
 
@@ -115,7 +118,7 @@ final class PrivateStatements2025Test extends KernelTestCase
      *
      * @return array<string, array<string, mixed>>
      */
-    private function preview(array $tables): array
+    private function preview(array $tables, string $type): array
     {
         $payments = [];
         foreach ($tables['zahlung'] as $row) {
@@ -138,7 +141,7 @@ final class PrivateStatements2025Test extends KernelTestCase
         $payload = ['weg_id' => $wegId, 'year' => 2025, 'tables' => $tables, 'accounting_payments' => $payments, 'blockers' => []];
         $snapshot = new AccountingHgaInputSnapshot($period, 'hga-input-v1', $payload, ['source' => 'frozen'], $actor, new \DateTimeImmutable('2026-04-29'));
 
-        return (new CanonicalHgaReportService(new WegMembershipAccess($security, $memberships), \dirname(__DIR__, 3)))->generate($snapshot)['reports'];
+        return (new CanonicalHgaReportService(new WegMembershipAccess($security, $memberships), \dirname(__DIR__, 3)))->generate($snapshot, $type)['reports'];
     }
 
     private function snapshotDirectory(): string

@@ -82,6 +82,7 @@ final readonly class ExactHgaReportCalculator
             }
             [$report['wirtschaftsplan'], $plan] = $this->plan($report['wirtschaftsplan'], $unit, \count($units));
             $report['exact_totals'] = $plan + $this->printedSubtotals($report['costs_eigentuemer'], $unit, \count($units), $heating, $this->cents($external['co2']['unit_share']));
+            $report['exact_totals_mieter'] = $this->printedSubtotals($report['costs_mieter'], $unit, \count($units), $heating, 0);
 
             $balances[$number] = $balance;
             $balanceTotal = $balanceTotal->plus($total)->plus(ExactCents::fromMinorUnits(-$paid));

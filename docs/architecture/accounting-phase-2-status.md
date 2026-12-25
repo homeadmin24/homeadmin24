@@ -933,15 +933,32 @@ Der Lohnanteil einer Zahlung wird je Zahlung auf den Cent gerundet. Eine Abweich
 des Kontostands von einem Cent gilt nicht mehr als ausgeglichen.
 
 Nachweis: `PrivateStatements2025Test` vergleicht mit eingefrorenen privaten Daten alle
-acht verschickten Abrechnungen 2025 mit der bestehenden HGA und die vier
-Eigentümerabrechnungen zusätzlich mit der Vorschau. Die bestehende HGA stimmt
-vollständig überein. Die Vorschau weicht bei einer Einzelposition um einen
-Cent ab, weil Float einen halben Cent abgerundet hatte. Alle Summen und Salden sind gleich.
+acht verschickten Abrechnungen 2025 mit der bestehenden HGA und mit der Vorschau.
+Die bestehende HGA stimmt vollständig überein, ebenso die vier Mieterabrechnungen der
+Vorschau. Bei den Eigentümerabrechnungen weicht eine Einzelposition um einen Cent ab, weil Float einen halben Cent abgerundet hatte. Alle Summen und Salden sind gleich.
 Die Referenz bleibt unverändert, der Unterschied ist privat getrennt gelistet.
 
 Gerundete Einzelpositionen können weiterhin um wenige Cents von der einmal gerundeten
 Summe abweichen. Eine Verteilung solcher Restcents nach ADR 0001 ist nicht umgesetzt
-und bleibt eine fachliche Entscheidung. Mieterabrechnungen erzeugt die Vorschau noch nicht.
+und bleibt eine fachliche Entscheidung.
+
+Die Mieterabrechnung liegt unter `/abrechnung/accounting/{snapshotId}/{nummer}/mieter`.
+Sie zählt wie bisher nach zugeordnetem Abrechnungsjahr statt nach Zahlungsdatum.
+
+### H2.6 – Noch offen für die Abnahme von Phase 2 (25.12.2026)
+
+Die Tickets H2.1 bis H2.4 des Masterplans sind lokal umgesetzt. Es fehlen:
+
+1. Synthetischer Ergebnisvergleich zwischen bestehender HGA und Vorschau für zwei WEGs
+   und zwei Jahre, mit MEA- und Teilnehmerfällen, Erstattungen, Teil- und Sammelzahlung,
+   Vorauszahlungen, Rücklagen und Periodengrenzen.
+2. Privater Vergleich der sichtbaren Texte und Schlüssel, nicht nur der Beträge.
+3. Ein Weg in der Anwendung, um eine Eingabeversion anzulegen und die Vorschau zu öffnen.
+   `AccountingHgaInputSnapshotService` wird bisher nur von Tests aufgerufen.
+4. Fachliche Entscheidungen: Restcents verteilen oder wie bisher ausweisen, die
+   Abweichung von einem Cent annehmen, ADR 0001 und 0002 freigeben (noch Entwurf).
+5. MySQL-Replay der Migrationen ab H2.6 sowie die gehostete CI, die einen Push braucht.
+6. Kurze Gesamtdokumentation zu Datenmodell, Übernahme, Rückfall und offenen Funktionen.
 
 ## H2.1b – Vollständigkeitsprüfung und Periodenabschluss (25.12.2026)
 

@@ -71,12 +71,13 @@
                 <tr class="subtotal">
                     <td colspan="2">Zwischensumme: Sonstige</td>
                     <td class="amount">{{ sonstigeTotal|number_format(2, ',', '.') }} €</td>
-                    <td class="amount">{{ sonstigeAnteil|number_format(2, ',', '.') }} €</td>
+                    <td class="amount">{{ (exact_totals.sonstige_umlagefaehig ?? sonstigeAnteil)|number_format(2, ',', '.') }} €</td>
                 </tr>
                 {% set totalUmlagefaehigWeg = totalUmlagefaehigWeg + sonstigeTotal %}
                 {% set totalUmlagefaehigUnit = totalUmlagefaehigUnit + sonstigeAnteil %}
                 {% endif %}
 
+                {% set totalUmlagefaehigUnit = exact_totals.umlagefaehig ?? totalUmlagefaehigUnit %}
                 <tr class="total">
                     <td colspan="2"><strong>SUMME: Umlagefähige Betriebskosten</strong></td>
                     <td class="amount"><strong>{{ totalUmlagefaehigWeg|number_format(2, ',', '.') }} €</strong></td>

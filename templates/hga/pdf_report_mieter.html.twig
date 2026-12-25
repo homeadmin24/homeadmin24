@@ -301,6 +301,11 @@
     </style>
 </head>
 <body class="{{ previewMode|default(false) ? 'preview' : '' }}">
+{% if accountingDraft|default(false) %}
+    <aside style="border: 1px solid #777; padding: 10px; margin-bottom: 16px;">
+        <strong>Accounting-Entwurf</strong> · Referenzfreigabe und dokumentierte Prüfpunkte sind noch offen.
+    </aside>
+{% endif %}
     {% if previewMode|default(false) %}
     <div class="footer"></div>
     {% endif %}
@@ -343,6 +348,7 @@
         year: data.year,
         cost_items: data.costs.umlagefaehig.items|default([]),
         external_costs: data.external_costs,
+        exact_totals: data.exact_totals_mieter|default(null),
         show_heading: true,
         show_result: true
     } only %}
