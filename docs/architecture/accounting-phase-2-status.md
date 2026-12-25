@@ -1,5 +1,7 @@
 # Phase 2 — Arbeitsstand
 
+Kurzer Einstieg: [Buchungsmodell im Überblick](accounting-overview.md).
+
 Beginn durch Nutzer freigegeben. Selbstständige kleine Tickets, kein Push,
 kein Commit und keine produktiven Migrationen/Backfills ausgeführt.
 
@@ -805,7 +807,10 @@ bestätigt. Dies beweist die Kompatibilität unter der **Hypothese**, alle
 Quellen gehörten zur einzigen WEG. Es ist kein genehmigtes Mapping und kein
 Canonical-HGA-Ergebnisnachweis.
 
-### H2.6-Abnahmematrix (aktueller Nachweis)
+### H2.6-Abnahmematrix (Stand 29.10.2026)
+
+Überholt durch die Abschnitte „Vergleich alt und neu“, „Texte und Umlageschlüssel“ und
+„Migrationen auf MySQL“ vom 25.12.2026.
 
 | Anforderung | Nachweis | Stand |
 | --- | --- | --- |
@@ -945,20 +950,67 @@ und bleibt eine fachliche Entscheidung.
 Die Mieterabrechnung liegt unter `/abrechnung/accounting/{snapshotId}/{nummer}/mieter`.
 Sie zählt wie bisher nach zugeordnetem Abrechnungsjahr statt nach Zahlungsdatum.
 
+### H2.6 – Vergleich alt und neu mit erfundenen Daten (25.12.2026)
+
+`HgaOldNewComparisonTest` vergleicht die bestehende HGA mit der Vorschau für zwei WEGs und die
+Jahre 2024 und 2025, je Einheit für Eigentümer und Mieter (28 Abrechnungen). Beide WEGs liegen in
+einer Datenbank und haben gleiche Einheitennummern. Jede Zahlung läuft über Übernahme, Buchung und
+Eingabeversion. Verglichen werden alle Werte des Berichts und jedes gedruckte Wort. Enthalten sind
+alle Umlageschlüssel, nicht beteiligte Einheiten, Erstattungen, Teil- und Sammelzahlungen,
+Vorauszahlungen, Rücklagen, eine simulierte Zahlung, die Tage um den Jahreswechsel und eine
+nachträglich geänderte Zahlung. Einzelne Summen sind zusätzlich von Hand gerechnet.
+
+Der Vergleich hat zwei Fehler der Vorschau gefunden, beide sind behoben:
+
+- Zahlungen vom 1. Januar ohne zugeordnetes Jahr fehlten in der Vorschau. Die Abfragen verglichen
+  ein Datum mit einem Zeitpunkt, was nur MySQL richtig behandelt, die Vorschau rechnet mit SQLite.
+- Eine Eingabeversion ließ keine Buchung der Art Rücklage zu, obwohl die Übernahme sie anbietet.
+
+Verbleibende Unterschiede:
+
+- Ein Cent an sechs Abrechnungen. Alle Beträge liegen genau auf einem halben Cent, den Float
+  abgerundet oder erst im Saldo gerundet hatte.
+- Die bestehende HGA hält eine genau bezahlte Vorauszahlung in einem Fall für unterdeckt und druckt
+  deshalb eine Jahresabgrenzung von 0,00 €. Die Vorschau druckt sie nicht.
+- Die bestehende HGA zählt simulierte Zahlungen in einigen Vermögenswerten mit. Keine Vorlage druckt
+  diese Werte.
+
+Beide Rechnungen gleich, aber fachlich zu klären: Kosten mit Zahlungsdatum 31. Dezember stehen in
+keiner Eigentümerabrechnung. Die Abfrage endet am 30. Dezember, das nächste Jahr beginnt am
+1. Januar. Einnahmen vom 31. Dezember zählen dagegen.
+
+### H2.6 – Texte und Umlageschlüssel 2025 (25.12.2026)
+
+`PrivateStatements2025Test` vergleicht zusätzlich jedes gedruckte Wort in Reihenfolge. Die private
+Referenz ist mit den verschickten PDFs abgeglichen: Wörter und Schlüssel je Konto sind in allen acht
+Abrechnungen gleich. Verdeckter Text in abgeschnittenen Tabellenzellen der PDFs lässt sich dort
+nicht vergleichen. Die Vorschau unterscheidet sich nur durch den Entwurfshinweis und den bekannten
+einen Cent.
+
+### H2.6 – Migrationen auf MySQL (25.12.2026)
+
+In einem eigenen Wegwerf-Container mit MySQL 9.5 liefen alle 27 Migrationen über
+`doctrine:migrations:migrate`, auf einer leeren Datenbank und auf einer Kopie des Stands vor den
+Migrationen dieser Phase (15 davon offen). Ein zweiter Lauf hatte nichts mehr zu tun. Zeilenzahl und Prüfsumme aller
+20 alten Tabellen sind unverändert. Der Vergleich alt und neu lief dort auf dem migrierten Schema
+ebenfalls grün. Der Container ist gelöscht, die lokale Datenbank wurde nicht verwendet.
+
+`doctrine:schema:update --dump-sql` nennt keine Abweichung an den neuen Tabellen. An älteren
+Tabellen bleiben Unterschiede bei Indexnamen, Vorgabewerten und Spaltentypen. Bei
+`hga_quality_feedback` fehlen im Bestand das Löschen über den Fremdschlüssel und vier Indizes.
+
 ### H2.6 – Noch offen für die Abnahme von Phase 2 (25.12.2026)
 
-Die Tickets H2.1 bis H2.4 des Masterplans sind lokal umgesetzt. Es fehlen:
+Die Tickets H2.1 bis H2.4 des Masterplans sind lokal umgesetzt. Der synthetische Vergleich, der
+Textvergleich, der MySQL-Lauf und die [Gesamtdokumentation](accounting-overview.md) liegen vor.
+Es fehlen:
 
-1. Synthetischer Ergebnisvergleich zwischen bestehender HGA und Vorschau für zwei WEGs
-   und zwei Jahre, mit MEA- und Teilnehmerfällen, Erstattungen, Teil- und Sammelzahlung,
-   Vorauszahlungen, Rücklagen und Periodengrenzen.
-2. Privater Vergleich der sichtbaren Texte und Schlüssel, nicht nur der Beträge.
-3. Ein Weg in der Anwendung, um eine Eingabeversion anzulegen und die Vorschau zu öffnen.
+1. Ein Weg in der Anwendung, um eine Eingabeversion anzulegen und die Vorschau zu öffnen.
    `AccountingHgaInputSnapshotService` wird bisher nur von Tests aufgerufen.
-4. Fachliche Entscheidungen: Restcents verteilen oder wie bisher ausweisen, die
-   Abweichung von einem Cent annehmen, ADR 0001 und 0002 freigeben (noch Entwurf).
-5. MySQL-Replay der Migrationen ab H2.6 sowie die gehostete CI, die einen Push braucht.
-6. Kurze Gesamtdokumentation zu Datenmodell, Übernahme, Rückfall und offenen Funktionen.
+2. Fachliche Entscheidungen: Restcents verteilen oder wie bisher ausweisen, die
+   Abweichung von einem Cent annehmen, Kosten vom 31. Dezember zuordnen, ADR 0001 und 0002
+   freigeben (noch Entwurf).
+3. Die gehostete CI, die einen Push braucht.
 
 ## H2.1b – Vollständigkeitsprüfung und Periodenabschluss (25.12.2026)
 
