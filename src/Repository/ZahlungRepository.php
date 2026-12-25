@@ -88,7 +88,7 @@ class ZahlungRepository extends ServiceEntityRepository
     public function getPaymentsByPaymentDateYear(Weg $weg, int $year): array
     {
         $startDate = new \DateTime($year . '-01-01');
-        $endDate = new \DateTime($year . '-12-30'); // 30.12 for Zufluss-/Abfluss
+        $endDate = new \DateTime($year . '-12-31');
 
         return $this->scopedPaymentQuery($weg)
             ->andWhere('z.datum >= :startDate AND z.datum <= :endDate')
@@ -146,14 +146,14 @@ class ZahlungRepository extends ServiceEntityRepository
 
     /**
      * Get all payments by PAYMENT DATE for Eigentümer (Zufluss-/Abfluss).
-     * Filters by datum 01.01 - 30.12 AND abrechnungsjahrZuordnung = year (or NULL).
+     * Filters by datum 01.01 - 31.12 AND abrechnungsjahrZuordnung = year (or NULL).
      *
      * @return Zahlung[]
      */
     public function getAllPaymentsByPaymentDateYear(Weg $weg, int $year): array
     {
         $startDate = new \DateTime($year . '-01-01');
-        $endDate = new \DateTime($year . '-12-30'); // 30.12 for BGH V ZR 271/12
+        $endDate = new \DateTime($year . '-12-31');
 
         return $this->scopedPaymentQuery($weg)
             ->leftJoin('z.hauptkategorie', 'hk')

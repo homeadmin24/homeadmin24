@@ -70,7 +70,7 @@ class WegKontostandType extends AbstractType
                 'widget' => 'single_text',
                 'required' => false,
                 'attr' => ['class' => self::INPUT_CLASS],
-                'help' => 'Ende des Abrechnungszeitraums (z.B. 30.12.)',
+                'help' => 'Ende des Abrechnungszeitraums (z.B. 31.12.)',
             ])
             ->add('saldoEndPeriode', MoneyType::class, [
                 'label' => 'Saldo am Periodenende',

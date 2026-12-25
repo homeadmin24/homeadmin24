@@ -154,9 +154,6 @@ final class HgaOldNewComparisonTest extends KernelTestCase
      */
     private const array PRINTED_DIFFERENCES = [
         'A_2024_0003_mieter' => [['503,44', '503,45'], ['503,44', '503,45'], ['503,44', '503,45'], ['503,44', '503,45']],
-        'B_2024_0001_eigentuemer' => [['1.561,69', '1.561,68'], ['-1.561,69', '-1.561,68'], ['1.561,69', '1.561,68'], ['-1.561,69', '-1.561,68']],
-        'B_2024_0002_eigentuemer' => [['-1.561,69', '-1.561,68'], ['-1.561,69', '-1.561,68']],
-        'B_2024_0003_eigentuemer' => [['-1.561,69', '-1.561,68']],
         'B_2025_0001_eigentuemer' => [['299,99', '300,00']],
         'B_2025_0002_eigentuemer' => [['299,99', '300,00']],
         'B_2025_0003_eigentuemer' => [['+ Jahresabgrenzung 0,00 € Zuordnungsfehler in 2024 – Korrektur erfolgt im Folgejahr transparent', '']],
@@ -236,9 +233,9 @@ final class HgaOldNewComparisonTest extends KernelTestCase
                 }
             }
         }
-        // Owners: by payment date, and costs of 31 December are in neither year. Tenants: by assigned year.
-        self::assertSame(78.52, $costs['2024 eigentuemer']['050400']);
-        self::assertSame(24.95, $costs['2025 eigentuemer']['050400']);
+        // Owners: by payment date, so costs of 31 December belong to the old year. Tenants: by assigned year.
+        self::assertSame(98.51, $costs['2024 eigentuemer']['050400']);
+        self::assertSame(32.72, $costs['2025 eigentuemer']['050400']);
         self::assertSame(37.34, $costs['2024 mieter']['050400']);
         self::assertSame(32.72, $costs['2025 mieter']['050400']);
         self::assertArrayNotHasKey('040200', $costs['2024 eigentuemer']);

@@ -73,15 +73,17 @@ final class CanonicalHgaReportServiceTest extends TestCase
     }
 
     /** @dataProvider reportTypes */
-    public function testPaymentsOnTheFirstDayOfTheYearCount(string $type): void
+    public function testPaymentsOnTheFirstAndLastDayOfTheYearCount(string $type): void
     {
         [$service, $period, $actor, $payload] = $this->fixture();
-        foreach ([0, 1] as $index) {
-            $payload['accounting_payments'][$index]['metadata'] = ['datum' => '2025-01-01', 'abrechnungsjahr_zuordnung' => null] + $payload['accounting_payments'][$index]['metadata'];
+        foreach (['2025-01-01', '2025-12-31'] as $date) {
+            foreach ([0, 1] as $index) {
+                $payload['accounting_payments'][$index]['metadata'] = ['datum' => $date, 'abrechnungsjahr_zuordnung' => null] + $payload['accounting_payments'][$index]['metadata'];
+            }
+            $report = $service->generate($this->snapshot($period, $actor, $payload), $type)['reports']['0001'];
+            self::assertSame(123.45, $report['costs']['gesamtkosten'], $date);
+            self::assertSame(100.0, $report['payments']['ist'], $date);
         }
-        $report = $service->generate($this->snapshot($period, $actor, $payload), $type)['reports']['0001'];
-        self::assertSame(123.45, $report['costs']['gesamtkosten']);
-        self::assertSame(100.0, $report['payments']['ist']);
     }
 
     /** @return iterable<string, array{string}> */

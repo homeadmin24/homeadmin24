@@ -956,7 +956,7 @@ class HgaService implements HgaServiceInterface
             : new \DateTime($year . '-01-01');
         $abrechnungEnd = isset($vermoegenAbgrenzung['periode_abrechnung']['end'])
             ? new \DateTime($vermoegenAbgrenzung['periode_abrechnung']['end'])
-            : new \DateTime($year . '-12-30');
+            : new \DateTime($year . '-12-31');
 
         $abgrenzungStart = isset($vermoegenAbgrenzung['periode_abgrenzung']['start'])
             ? new \DateTime($vermoegenAbgrenzung['periode_abgrenzung']['start'])
@@ -1024,7 +1024,7 @@ class HgaService implements HgaServiceInterface
             : new \DateTime($year . '-01-01');
         $abrechnungEnd = isset($vermoegenAbgrenzung['periode_abrechnung']['end'])
             ? new \DateTime($vermoegenAbgrenzung['periode_abrechnung']['end'])
-            : new \DateTime($year . '-12-30');
+            : new \DateTime($year . '-12-31');
 
         $abgrenzungStart = isset($vermoegenAbgrenzung['periode_abgrenzung']['start'])
             ? new \DateTime($vermoegenAbgrenzung['periode_abgrenzung']['start'])

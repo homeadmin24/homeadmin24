@@ -282,7 +282,7 @@ class PaymentCalculationService
     /**
      * Get detailed payment list for all payments filtered by transaction date year.
      *
-     * @param bool $usePaymentDate If true, filter by payment date (01.01-30.12) for Zufluss-/Abfluss.
+     * @param bool $usePaymentDate If true, filter by payment date (01.01-31.12) for Zufluss-/Abfluss.
      *                             If false, filter by abrechnungsjahrZuordnung for periodengerecht.
      *
      * @return array<array{
