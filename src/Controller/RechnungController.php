@@ -5,6 +5,7 @@ namespace App\Controller;
 
 use App\Accounting\Value\AccountingPermission;
 use App\Accounting\Value\LegacyWegSource;
+use App\Entity\Accounting\AccountingEntryInvoiceLink;
 use App\Entity\Dienstleister;
 use App\Entity\LegacyWegAssignment;
 use App\Entity\Rechnung;
@@ -165,7 +166,9 @@ class RechnungController extends AbstractController
     public function delete(Request $request, Rechnung $rechnung, EntityManagerInterface $entityManager, LegacyWegAccess $wegAccess, LegacyWegAssignmentRepository $assignments): Response
     {
         $wegAccess->assertAllowed(LegacyWegSource::Rechnung, $rechnung->getId(), AccountingPermission::Write);
-        if ($this->isCsrfTokenValid('delete', $request->request->get('_token'))) {
+        if (null !== $entityManager->getRepository(AccountingEntryInvoiceLink::class)->findOneBy(['invoice' => $rechnung])) {
+            $this->addFlash('error', 'Zu dieser Rechnung gibt es Buchungen. Bitte dort zuerst zurückweisen oder die Zahlung ändern.');
+        } elseif ($this->isCsrfTokenValid('delete', $request->request->get('_token'))) {
             $assignment = $assignments->forSource(LegacyWegSource::Rechnung, $rechnung->getId());
             if (null !== $assignment) {
                 $entityManager->remove($assignment);

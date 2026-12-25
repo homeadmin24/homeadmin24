@@ -938,5 +938,29 @@ wechselt den Status mit Pflichtgrund.
 Grenzen: Eine Zahlung ohne verknüpften Bankumsatz blockiert nicht allein
 deshalb, denn Betrag und Datum brauchen ohnehin einen Nachweis. Der Abschluss
 sperrt die Buchungen des neuen Modells, nicht die bisherigen Zahlungen und
-Rechnungen. Eine Oberfläche zum Übernehmen, Bestätigen und Belegen von Buchungen
-fehlt noch.
+Rechnungen.
+
+## Buchungen übernehmen, belegen und bestätigen (25.12.2026)
+
+`/abrechnungsperioden/{id}/buchungen` führt eine Periode bis zum Abschluss:
+
+- Jede Zahlung wird eine Buchung, weil Kosten im Jahr der Zahlung zählen und
+  `CanonicalHgaCostReader` eine Zahlung je Buchung erwartet. Eine Rechnung wird
+  mit den Buchungen ihrer Zahlungen verknüpft. Nur ein offener Restbetrag wird
+  eine eigene Buchung. Kommt später eine Zahlung dazu, wird der Rest
+  zurückgewiesen und nicht doppelt gezählt.
+- Die Art (Kosten, Einnahme, Rücklage, Umbuchung) ist nur vorgeschlagen. Neue
+  Buchungen sind `proposed`.
+- Ein Nachweis zählt nur, solange sein Wert zur Buchung passt
+  (`EntryEvidenceCheck`). Er kommt aus einer eindeutigen Zeile eines
+  gespeicherten Bankauszugs oder aus einem Vergleich, den ein Mensch mit
+  Fundstelle bestätigt. Gibt es mehrere mögliche Zeilen, wird keine genommen.
+- Ohne Nachweis für Betrag und Datum lässt sich nichts bestätigen. Ändert sich
+  eine Zahlung danach, wird dieselbe Buchung aktualisiert und erneut geprüft.
+- Wechselt eine Zahlung das Jahr, muss die alte Buchung erst zurückgewiesen
+  werden. Vorher meldet die Vollständigkeitsprüfung die alte Periode als offen.
+
+Grenzen: Die Hausgeldabrechnung rechnet weiter mit den bisherigen Zahlungen.
+Bankkonten und Bankumsätze des neuen Modells legt die Seite nicht an. Gehört die
+Zahlung zu einer anderen Periode als ihre Rechnung, gilt der Betrag in der
+Rechnungsperiode als offen.
