@@ -5,7 +5,7 @@ Wer eine Aufgabe erledigt, aktualisiert hier den Stand im selben Commit.
 
 ## Ausgangslage
 
-- Branch: `feature/accounting-phase-2`, nur lokal. Nichts davon ist gepusht.
+- Branch: `feature/accounting-phase-2`. Ziel des Pull Requests ist `main`.
 - Phase 2 des Masterplans (Perioden, Buchungen, Belege, Bankbezug) ist lokal gebaut und getestet.
   Die Hausgeldabrechnung rechnet weiter auf dem bisherigen Weg. Die neue Rechnung gibt es nur als
   Vorschau unter `/abrechnungsperioden/{id}/vorschau`.
@@ -33,10 +33,13 @@ Wer eine Aufgabe erledigt, aktualisiert hier den Stand im selben Commit.
 
 ### 1. Phase 2 auf GitHub prüfen
 
-- **Wartet auf:** Freigabe für Push und Pull Request. Sie wurde angefragt und ist nicht erteilt.
-- **Zu tun:** Vor dem Push alle neuen Commits auf private Daten prüfen. Dann den Branch pushen, einen
-  Pull Request öffnen und `.github/workflows/quality.yml` grün bekommen.
-- **Fertig, wenn:** der Prüflauf auf GitHub grün ist. Der Merge ist eine eigene Entscheidung.
+- Der Eigentümer hat den geprüften Push und den Pull Request für diesen Branch freigegeben.
+  Merge und Deployment sind davon ausgenommen.
+- Die bisher unveröffentlichten Commits wurden auf private Daten geprüft. Private Eingaben,
+  Datenbankkopien und Bankexporte bleiben lokal. Die Tests im öffentlichen Repository verwenden
+  synthetische Daten oder überspringen den Vergleich, wenn dessen private Referenz fehlt.
+- **Abnahme:** Maßgeblich ist der [GitHub-Prüflauf für den aktuellen Branch](https://github.com/homeadmin24/homeadmin24/actions/workflows/quality.yml?query=branch%3Afeature%2Faccounting-phase-2).
+  Aufgabe 1 ist bei grünem Prüflauf erledigt. Ein Merge erfordert eine eigene Entscheidung.
 
 ### 2. Eigentümerwechsel und frühere Miteigentumsanteile speichern
 
