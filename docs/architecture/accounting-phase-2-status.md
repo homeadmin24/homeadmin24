@@ -1019,6 +1019,8 @@ erzeugen (siehe unten). Es fehlt die gehostete CI, die einen Push braucht.
 
 Vor dem echten Einsatz sind außerdem die Bedingungen der Freigabe zu erfüllen: Eigentümerwechsel
 und frühere Miteigentumsanteile speichern, Aufbewahrung und Löschen von Belegen regeln.
+Für Belege ist seit dem 26.12.2026 entschieden: unbegrenzt aufbewahren, nur Admins löschen. Die
+Umsetzung steht aus.
 
 ### H2.6 – Vorschau in der Anwendung (26.12.2026)
 

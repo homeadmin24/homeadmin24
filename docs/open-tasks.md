@@ -51,10 +51,15 @@ Wer eine Aufgabe erledigt, aktualisiert hier den Stand im selben Commit.
 ### 3. Aufbewahrung und Löschen von Belegen regeln
 
 - **Warum:** Bedingung zu [ADR 0002](architecture/adr/0002-evidence-provenance.md).
-- **Vorher entscheiden (Eigentümer):** wie lange Belege bleiben und wer sie löschen darf. Gesetzliche
-  Fristen dazu mit Quelle nachschlagen, nicht aus dem Gedächtnis angeben.
-- **Fertig, wenn:** Frist und Löschrecht im Code durchgesetzt sind, jede Löschung protokolliert wird
-  und ein Beleg einer abgeschlossenen Periode nicht unbemerkt verschwinden kann.
+- **Entschieden am 26.12.2026:** Belege bleiben unbegrenzt gespeichert. Löschen dürfen nur Admins.
+  Die Antwort war kurz („admin, für immer“) und ist so ausgelegt.
+- **Zu tun:** Löschen auf Admins beschränken. Gemeint ist nach jetzigem Verständnis der Admin der WEG
+  (`ROLE_WEG_ADMIN`), vor dem Bau kurz bestätigen lassen. Heute lässt `config/packages/security.yaml`
+  auch `ROLE_PROPERTY_MANAGER` Dokumente löschen.
+- **Prüfen:** ob Datenschutzregeln für Belege mit Personendaten eine Löschung verlangen können.
+  Mit Quelle nachschlagen, nicht aus dem Gedächtnis angeben.
+- **Fertig, wenn:** nur Admins löschen können, nichts automatisch gelöscht wird, jede Löschung
+  protokolliert ist und ein Beleg einer abgeschlossenen Periode nicht unbemerkt verschwinden kann.
 
 ### 4. Unzuverlässigen Migrationstest klären
 

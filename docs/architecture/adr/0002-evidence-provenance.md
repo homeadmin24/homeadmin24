@@ -4,6 +4,8 @@ Status: Freigegeben am 26.12.2026 mit Bedingung, Entwurf vom 2026-10-08. Betriff
 
 **Bedingung vor dem echten Einsatz:** Es muss festgelegt sein, wie lange Belege aufbewahrt werden und wer sie löschen darf.
 
+**Entscheidung vom 26.12.2026:** Belege bleiben unbegrenzt gespeichert, es gibt keine automatische Löschung. Löschen dürfen nur Admins. Die Antwort des Eigentümers war kurz („admin, für immer“) und ist so ausgelegt. Umgesetzt ist die Regel noch nicht, die Bedingung ist erst damit erfüllt.
+
 ## Context
 
 Dokumente referenzieren Dateien und Rechnungen, aber keine unveränderlichen Dateiversionen oder einzelnen extrahierten Felder. CSV-Zeilen verlieren ihre Verbindung zur Zahlung. Confidence steht global oder in Freitext. HGA-PDF/JSON werden bei erneuter Erzeugung überschrieben. Damit ist „woher stammt dieser Wert?“ nicht zuverlässig beantwortbar.
@@ -34,4 +36,4 @@ Versionierte Dateien und Evidence benötigen Speicher- und Löschkonzept. „Unv
 
 Bestehende Pfade nicht umbenennen. Erst zusätzliche Version/Evidence für neu übernommene Quellen anlegen. Altdateien bei explizitem Backfill hashen und geschützt versionieren; unbekannte Seiten oder Extraktionsversionen als unbekannt belassen. Synthetische PDF-/CSV-/manuelle Quellen und absichtlich veränderte Bytes testen. Originale und referenzierte Versionen dürfen nicht durch Rechnung-/Dienstleisterlöschung kaskadierend verschwinden. Bestehendes `orphanRemoval` ist bei späterem Storage-Cutover entsprechend zu berücksichtigen.
 
-Offen: Aufbewahrungsfristen/-zuständigkeit und genaue Koordinatenkonvention; kein Hindernis für das Schema mit explizit getyptem Locator.
+Offen: genaue Koordinatenkonvention (Aufbewahrung siehe Entscheidung oben); kein Hindernis für das Schema mit explizit getyptem Locator.
