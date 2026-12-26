@@ -20,5 +20,15 @@ jobs:
           coverage: none
       - name: Install locked dependencies without application hooks
         run: composer install --no-interaction --prefer-dist --no-scripts
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Build assets for Twig controller tests
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
       - name: Enforce tests, analysis and style (no deployment)
         run: php bin/check-quality.php

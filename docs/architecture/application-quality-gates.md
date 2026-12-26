@@ -15,6 +15,9 @@ Composer/PATH-Unterprozesses. Keine externen Provideraufrufe.
 Der echte Runner:
 
 ```sh
+# Nach composer install bei einem frischen Checkout mit Node.js 22
+PUPPETEER_SKIP_DOWNLOAD=true npm ci
+npm run build
 /opt/homebrew/opt/php@8.4/bin/php bin/check-quality.php
 # oder mit passendem PHP >=8.4.1 im PATH:
 composer quality-gate
@@ -29,9 +32,10 @@ dass spätere Gates nach einem Fehler nicht ausgeführt werden.
 .github/workflows/quality.yml enthält den getrennten Prüfjob mit read-only
 Repositoryberechtigung, PHP8.4 und Composer-Installation ohne Anwendungshooks.
 Kein Deployment, DB-Migration, AI-Aufruf oder Produktionssecret im Prüfjob.
-Hosted CI ist mangels Push noch nicht ausgeführt. Die ursprünglich rote
-Gesamtanalyse-/Style-Baseline ist jetzt lokal behoben. Integration bleibt bis
-zu den getrennten Schema-/Tenant-/Hardening-Gates gesperrt.
+Der erste GitHub-Lauf scheiterte beim Rendern der Vorschau, weil in einem
+frischen Checkout public/build/entrypoints.json fehlt. Der Job baut deshalb
+nach Composer die Assets mit Node.js 22. Das lokale npm-Paket ux-turbo liegt
+im Composer-Verzeichnis. Die generierten Dateien bleiben außerhalb von Git.
 
 Die JSON-Annotationen von AiQueryResponse, Dokument und HgaQualityFeedback
 beschreiben die vorhandenen offenen Legacy-Payloads mit array-key/mixed.
