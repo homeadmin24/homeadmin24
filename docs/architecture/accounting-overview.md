@@ -54,6 +54,8 @@ behalten das Vorzeichen der Bank. Alles ist einer WEG zugeordnet, der Zugriff l�
 
 ## Offene Funktionen
 
+Die Aufgabenliste mit Regeln und Abnahme steht in [Offene Aufgaben](../open-tasks.md).
+
 - Eigentümerwechsel und frühere Miteigentumsanteile werden nicht gespeichert (Bedingung zu ADR 0001).
 - Aufbewahrung und Löschen von Belegen sind nicht geregelt (Bedingung zu ADR 0002).
 - Bankkonten, Bankumsätze und die schrittweise Übernahme haben noch keine Oberfläche.

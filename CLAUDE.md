@@ -67,3 +67,5 @@ hardcode units, ownership shares or distribution keys.
 
 See [docs/setup-local.md](docs/setup-local.md) and
 [docs/setup-production.md](docs/setup-production.md) for the complete setup.
+
+Open tasks and handover rules: [docs/open-tasks.md](docs/open-tasks.md).
