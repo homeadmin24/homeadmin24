@@ -1,6 +1,8 @@
 # ADR 0002: Evidence und Provenance
 
-Status: Entwurf, 2026-10-08. Betrifft H2.3 und alle späteren Extraktions-/Auditpfade.
+Status: Freigegeben am 26.12.2026 mit Bedingung, Entwurf vom 2026-10-08. Betrifft H2.3 und alle späteren Extraktions-/Auditpfade.
+
+**Bedingung vor dem echten Einsatz:** Es muss festgelegt sein, wie lange Belege aufbewahrt werden und wer sie löschen darf.
 
 ## Context
 

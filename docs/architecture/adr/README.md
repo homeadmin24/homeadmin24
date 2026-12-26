@@ -1,6 +1,6 @@
 # Accounting-/Audit-ADRs
 
-Alle folgenden ADRs sind Entwürfe vom 2026-10-08 für H0.2. Sie konkretisieren den Masterplan auf Grundlage des [untersuchten Bestands](../accounting-audit-current-state.md), ohne Phase 1/2 freizugeben. Offene Entscheidungen werden vor dem jeweils abhängigen Ticket getroffen.
+Die folgenden ADRs sind vom 2026-10-08 für H0.2. ADR 0001 und 0002 sind seit dem 26.12.2026 freigegeben, jeweils mit einer Bedingung vor dem echten Einsatz. Die übrigen sind Entwürfe. Sie konkretisieren den Masterplan auf Grundlage des [untersuchten Bestands](../accounting-audit-current-state.md), ohne Phase 1/2 freizugeben. Offene Entscheidungen werden vor dem jeweils abhängigen Ticket getroffen.
 
 | ADR | Thema |
 | --- | --- |

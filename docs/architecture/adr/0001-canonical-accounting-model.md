@@ -1,6 +1,8 @@
 # ADR 0001: Canonical Accounting Model
 
-Status: Entwurf, 2026-10-08. Betrifft H2.1–H2.4; abhängig von Baseline- und WEG-Zuordnungsprüfung.
+Status: Freigegeben am 26.12.2026 mit Bedingung, Entwurf vom 2026-10-08. Betrifft H2.1–H2.4.
+
+**Bedingung vor dem echten Einsatz:** Eigentümerwechsel und frühere Miteigentumsanteile werden bisher nicht gespeichert. Das muss gelöst sein, bevor eine verbindliche Abrechnung aus dem neuen Modell entsteht.
 
 ## Context
 
