@@ -7,10 +7,8 @@ namespace App\Tests\Service\Accounting;
 use App\Accounting\Value\EntryKind;
 use App\Accounting\Value\LegacyWegSource;
 use App\Accounting\Value\WegMembershipRole;
-use App\Entity\Accounting\AccountingEntry;
 use App\Entity\Accounting\AccountingHgaInputSnapshot;
 use App\Entity\Accounting\AccountingPeriod;
-use App\Entity\Accounting\LegacySourceMapping;
 use App\Entity\BankkontoTyp;
 use App\Entity\HeizWasserkosten;
 use App\Entity\KategorisierungsTyp;
@@ -28,9 +26,8 @@ use App\Entity\WegMembershipRecord;
 use App\Entity\WegWirtschaftsplanConfig;
 use App\Entity\Zahlung;
 use App\Entity\Zahlungskategorie;
-use App\Security\WegMembershipAccess;
-use App\Service\Accounting\AccountingHgaInputSnapshotService;
 use App\Service\Accounting\CanonicalHgaReportService;
+use App\Service\Accounting\HgaInputVersionBuilder;
 use App\Service\Accounting\PeriodTakeoverReader;
 use App\Service\Accounting\PeriodTakeoverService;
 use App\Service\Hga\HgaServiceInterface;
@@ -38,7 +35,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
-use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Twig\Environment;
@@ -460,37 +456,7 @@ final class HgaOldNewComparisonTest extends KernelTestCase
     /** Writes an input version from the entries of the WEG and its other current records. */
     private function capture(string $weg, int $year): AccountingHgaInputSnapshot
     {
-        $id = $this->wegs[$weg];
-        $connection = $this->manager()->getConnection();
-        $tables = [];
-        foreach (['kostenkonto', 'zahlungskategorie', 'umlageschluessel'] as $table) {
-            $tables[$table] = $connection->fetchAllAssociative('SELECT * FROM ' . $table);
-        }
-        $tables['weg'] = $connection->fetchAllAssociative('SELECT * FROM weg WHERE id = ?', [$id]);
-        foreach (['weg_einheit', 'weg_kontostand', 'weg_wirtschaftsplan_config', 'heiz_wasserkosten', 'legacy_weg_assignment'] as $table) {
-            $tables[$table] = $connection->fetchAllAssociative('SELECT * FROM ' . $table . ' WHERE weg_id = ?', [$id]);
-        }
-        foreach (['weg_einheit_vorauszahlung', 'umlageschluessel_einheit'] as $table) {
-            $tables[$table] = $connection->fetchAllAssociative('SELECT * FROM ' . $table . ' WHERE weg_einheit_id IN (SELECT id FROM weg_einheit WHERE weg_id = ?)', [$id]);
-        }
-        $tables['rechnung'] = $connection->fetchAllAssociative("SELECT * FROM rechnung WHERE id IN (SELECT source_id FROM legacy_weg_assignment WHERE source_type = 'rechnung' AND weg_id = ?)", [$id]);
-        $payments = [];
-        foreach ($this->manager()->getRepository(LegacySourceMapping::class)->findBy(['weg' => $id, 'sourceType' => LegacyWegSource::Zahlung], ['id' => 'ASC']) as $mapping) {
-            $entry = $mapping->getEntry();
-            $row = $connection->fetchAssociative('SELECT * FROM zahlung WHERE id = ?', [$mapping->getSourceId()]);
-            self::assertIsArray($row);
-            unset($row['betrag']);
-            // The latest mapping of an entry holds the current version of its payment.
-            $payments[(int) $entry->getId()] = ['entry_id' => (int) $entry->getId(), 'entry_revision' => $entry->getRevision(), 'review_status' => $entry->getReviewStatus()->value, 'source_sha256' => $mapping->getSourceVersion(), 'amount_minor_units' => $entry->getAmount()->minorUnits(), 'amount_basis' => $this->basis($entry), 'metadata' => $row];
-        }
-        $period = $this->period($weg, $year);
-
-        return (new AccountingHgaInputSnapshotService($this->manager(), $this->service(Security::class), $this->service(WegMembershipAccess::class)))->capture($period, ['weg_id' => $id, 'year' => $year, 'tables' => $tables, 'accounting_payments' => array_values($payments), 'blockers' => []], ['source' => 'synthetic']);
-    }
-
-    private function basis(AccountingEntry $entry): string
-    {
-        return EntryKind::Cost === $this->service(PeriodTakeoverReader::class)->kind($entry) ? 'cost_from_bank_movement' : 'bank_movement';
+        return $this->service(HgaInputVersionBuilder::class)->create($this->period($weg, $year));
     }
 
     private function period(string $weg, int $year): AccountingPeriod

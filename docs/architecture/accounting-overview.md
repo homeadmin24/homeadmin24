@@ -32,8 +32,10 @@ behalten das Vorzeichen der Bank. Alles ist einer WEG zugeordnet, der Zugriff l�
    Mensch, eine Wiederholung zählt nichts doppelt.
 3. Ändert sich eine Zahlung nach der Übernahme, meldet die Periode das. Die Buchung wird
    aktualisiert und muss neu geprüft werden.
-4. `AccountingHgaInputSnapshotService` friert die Buchungen und Stammdaten als Eingabeversion ein
-   und lehnt Daten ab, die nicht zur gespeicherten Quelle passen.
+4. `/abrechnungsperioden/{id}/vorschau` friert die Buchungen und Stammdaten als Eingabeversion ein
+   (`HgaInputVersionBuilder`). Fehlt eine nötige Buchung oder hat sich ihre Zahlung geändert, wird
+   nichts gespeichert und die Seite nennt die Zahlungen. Unbestätigte Buchungen sind erlaubt, die
+   offenen Punkte stehen dann bei der Version.
 5. `CanonicalHgaReportService` rechnet daraus die Abrechnungen für Eigentümer und Mieter, ohne auf
    die laufenden Daten zuzugreifen. Anteile werden als exakte Brüche addiert, jeder gedruckte Betrag
    wird einmal gerundet.
@@ -52,8 +54,8 @@ behalten das Vorzeichen der Bank. Alles ist einer WEG zugeordnet, der Zugriff l�
 
 ## Offene Funktionen
 
-- In der Anwendung lässt sich noch keine Eingabeversion anlegen, das können bisher nur Tests. Ohne
-  sie gibt es dort keine Vorschau.
+- Eigentümerwechsel und frühere Miteigentumsanteile werden nicht gespeichert (Bedingung zu ADR 0001).
+- Aufbewahrung und Löschen von Belegen sind nicht geregelt (Bedingung zu ADR 0002).
 - Bankkonten, Bankumsätze und die schrittweise Übernahme haben noch keine Oberfläche.
 - Der Abschluss sperrt die Buchungen, nicht die bisherigen Zahlungen und Rechnungen.
 - Die Freigabe der neuen Rechnung und die fachlichen Entscheidungen stehen im

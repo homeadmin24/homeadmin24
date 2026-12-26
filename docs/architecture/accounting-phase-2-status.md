@@ -1014,12 +1014,24 @@ Tabellen bleiben Unterschiede bei Indexnamen, Vorgabewerten und Spaltentypen. Be
 
 Die Tickets H2.1 bis H2.4 des Masterplans sind lokal umgesetzt. Der synthetische Vergleich, der
 Textvergleich, der MySQL-Lauf und die [Gesamtdokumentation](accounting-overview.md) liegen vor.
-Es fehlen:
+ADR 0001 und 0002 sind seit dem 26.12.2026 freigegeben, die Vorschau lässt sich in der Anwendung
+erzeugen (siehe unten). Es fehlt die gehostete CI, die einen Push braucht.
 
-1. Ein Weg in der Anwendung, um eine Eingabeversion anzulegen und die Vorschau zu öffnen.
-   `AccountingHgaInputSnapshotService` wird bisher nur von Tests aufgerufen.
-2. Die Freigabe von ADR 0001 und 0002 (noch Entwurf).
-3. Die gehostete CI, die einen Push braucht.
+Vor dem echten Einsatz sind außerdem die Bedingungen der Freigabe zu erfüllen: Eigentümerwechsel
+und frühere Miteigentumsanteile speichern, Aufbewahrung und Löschen von Belegen regeln.
+
+### H2.6 – Vorschau in der Anwendung (26.12.2026)
+
+`/abrechnungsperioden/{id}/vorschau` zeigt, welche Buchungen für das Jahr noch fehlen, erzeugt
+Eingabeversionen und verlinkt je Einheit die Vorschau für Eigentümer und Mieter. Nötig sind alle
+Zahlungen mit Datum oder Zuordnung im Jahr und bis zum Stichtag der erfassten Kontostände. Deshalb
+können auch Buchungen des Vor- und Folgejahrs fehlen. Lässt sich eine Version nicht berechnen, wird
+sie nicht gespeichert. Ein unveränderter Stand ergibt keine zweite Version. Anlegen dürfen nur
+Mitglieder mit Schreibrecht.
+
+Geprüft im Browser mit einer privaten Kopie in einem Wegwerf-Container: Alle Beträge der acht
+Vorschauen 2025 gleichen der bestehenden HGA auf denselben Daten, bis auf den entschiedenen einen
+Cent. `HgaOldNewComparisonTest` läuft jetzt ebenfalls über diesen Weg.
 
 ## H2.1b – Vollständigkeitsprüfung und Periodenabschluss (25.12.2026)
 

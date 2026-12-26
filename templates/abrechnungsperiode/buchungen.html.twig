@@ -24,6 +24,7 @@
     <main class="p-4 md:ml-64 h-auto pt-6">
         <div class="container mx-auto text-sm text-gray-700 dark:text-gray-300">
             <a href="{{ path('app_abrechnungsperiode_index') }}" class="text-blue-700 hover:underline">Zurück zu den Perioden</a>
+            <a href="{{ path('app_abrechnungsperiode_vorschau', {id: period.id}) }}" class="ml-4 text-blue-700 hover:underline">Vorschau der Abrechnung</a>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white mt-2 mb-2">Buchungen {{ period.startDate|date('d.m.Y') }} bis {{ period.endDate|date('d.m.Y') }}</h1>
             <p class="mb-4">{{ period.weg.bezeichnung }}. Jede Zahlung wird eine Buchung, denn Kosten zählen im Jahr der Zahlung. Rechnungen werden mit den Buchungen ihrer Zahlungen verknüpft.</p>
 

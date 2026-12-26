@@ -63,7 +63,8 @@
                         <p class="text-sm text-green-700 dark:text-green-400">Keine offenen Punkte.</p>
                     {% endif %}
 
-                    <p class="mt-3"><a href="{{ path('app_abrechnungsperiode_buchungen', {id: period.id}) }}" class="text-sm text-blue-700 hover:underline">{{ row.writable and period.status.value != 'closed' ? 'Buchungen übernehmen und prüfen' : 'Buchungen ansehen' }}</a></p>
+                    <p class="mt-3"><a href="{{ path('app_abrechnungsperiode_buchungen', {id: period.id}) }}" class="text-sm text-blue-700 hover:underline">{{ row.writable and period.status.value != 'closed' ? 'Buchungen übernehmen und prüfen' : 'Buchungen ansehen' }}</a>
+                        <a href="{{ path('app_abrechnungsperiode_vorschau', {id: period.id}) }}" class="ml-4 text-sm text-blue-700 hover:underline">Vorschau der Abrechnung</a></p>
 
                     {% if row.writable and steps[period.status.value] %}
                         <form method="post" action="{{ path('app_abrechnungsperiode_status', {id: period.id}) }}" class="flex flex-wrap items-end gap-3 mt-4">
