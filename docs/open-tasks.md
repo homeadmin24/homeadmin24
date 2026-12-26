@@ -42,11 +42,18 @@ Wer eine Aufgabe erledigt, aktualisiert hier den Stand im selben Commit.
 
 - **Warum:** Bedingung zu [ADR 0001](architecture/adr/0001-canonical-accounting-model.md). Ohne sie
   darf aus dem neuen Modell keine verbindliche Abrechnung entstehen.
-- **Vorher entscheiden (Eigentümer):** wie bei einem Wechsel im laufenden Jahr abgerechnet wird.
-- **Zu tun:** Eigentümer und Anteile je Einheit mit Gültigkeit von und bis speichern, Bestand
-  übernehmen, die Vorschau mit dem Stand des Abrechnungsjahrs rechnen lassen.
-- **Fertig, wenn:** Tests einen Wechsel im Jahr und geänderte Anteile abdecken und Jahre ohne Wechsel
-  centgenau gleich bleiben.
+- **Entschieden am 26.12.2026:** Eine Abrechnung pro Einheit und Jahr. Sie geht an die Person, die
+  beim Beschluss über die Abrechnung im Grundbuch steht. Diese zahlt den Nachschuss oder bekommt das
+  Guthaben. Nicht gezahltes Hausgeld aus der Zeit vor dem Wechsel bleibt Schuld des Verkäufers. Keine
+  getrennten Abrechnungen nach Zeitraum.
+- **Zu tun:** Eigentümer je Einheit mit Datum der Grundbucheintragung speichern und jede
+  Hausgeldzahlung der richtigen Person zuordnen. Miteigentumsanteile mit Gültigkeit von und bis
+  speichern. Bestand übernehmen und die Vorschau mit dem richtigen Stand rechnen lassen.
+- **Vor dem ersten echten Fall:** die Regeln zu Guthaben und Rückständen rechtlich prüfen lassen.
+  Agenten dürfen diese Prüfung nicht selbst als erledigt eintragen.
+- **Später möglich:** eine unverbindliche Aufteilung nach Tagen für Käufer und Verkäufer.
+- **Fertig, wenn:** Tests einen Wechsel vor und nach dem Beschluss, Rückstände des Verkäufers und
+  geänderte Anteile abdecken und Jahre ohne Wechsel centgenau gleich bleiben.
 
 ### 3. Aufbewahrung und Löschen von Belegen regeln
 

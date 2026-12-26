@@ -1020,7 +1020,8 @@ erzeugen (siehe unten). Es fehlt die gehostete CI, die einen Push braucht.
 Vor dem echten Einsatz sind außerdem die Bedingungen der Freigabe zu erfüllen: Eigentümerwechsel
 und frühere Miteigentumsanteile speichern, Aufbewahrung und Löschen von Belegen regeln.
 Für Belege ist seit dem 26.12.2026 entschieden: unbegrenzt aufbewahren, nur Admins löschen. Die
-Umsetzung steht aus.
+Umsetzung steht aus. Für den Eigentümerwechsel ist am selben Tag entschieden: eine Abrechnung pro
+Einheit und Jahr, siehe ADR 0001. Auch das ist noch nicht umgesetzt.
 
 ### H2.6 – Vorschau in der Anwendung (26.12.2026)
 

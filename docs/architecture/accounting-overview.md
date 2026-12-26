@@ -57,6 +57,7 @@ behalten das Vorzeichen der Bank. Alles ist einer WEG zugeordnet, der Zugriff l�
 Die Aufgabenliste mit Regeln und Abnahme steht in [Offene Aufgaben](../open-tasks.md).
 
 - Eigentümerwechsel und frühere Miteigentumsanteile werden nicht gespeichert (Bedingung zu ADR 0001).
+  Die Regel für den Wechsel ist seit dem 26.12.2026 entschieden, aber nicht umgesetzt.
 - Belege bleiben unbegrenzt und nur Admins dürfen sie löschen (entschieden am 26.12.2026). Das ist noch
   nicht umgesetzt (Bedingung zu ADR 0002).
 - Bankkonten, Bankumsätze und die schrittweise Übernahme haben noch keine Oberfläche.

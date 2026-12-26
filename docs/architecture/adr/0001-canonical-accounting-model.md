@@ -4,6 +4,10 @@ Status: Freigegeben am 26.12.2026 mit Bedingung, Entwurf vom 2026-10-08. Betriff
 
 **Bedingung vor dem echten Einsatz:** Eigentümerwechsel und frühere Miteigentumsanteile werden bisher nicht gespeichert. Das muss gelöst sein, bevor eine verbindliche Abrechnung aus dem neuen Modell entsteht.
 
+**Entscheidung vom 26.12.2026 zum Eigentümerwechsel:** Es gibt eine Abrechnung pro Einheit und Jahr, auch bei einem Wechsel im laufenden Jahr. Sie geht an die Person, die beim Beschluss über die Abrechnung im Grundbuch steht. Diese Person zahlt den Nachschuss oder bekommt das Guthaben. Hausgeld, das der Verkäufer vor dem Wechsel nicht gezahlt hat, bleibt dessen Schuld. Zwei getrennte Abrechnungen nach Zeitraum gibt es nicht. Eine unverbindliche Aufteilung nach Tagen kann später dazukommen.
+
+Dafür speichert die App je Einheit die Eigentümer mit Datum der Grundbucheintragung und ordnet jede Hausgeldzahlung der richtigen Person zu. Als Grundlage für die Nachzahlung wurde BGH V ZR 113/11 genannt. Die Regeln zu Guthaben und Rückständen sind noch nicht belegt und **müssen vor dem ersten echten Fall rechtlich geprüft werden**. Umgesetzt ist noch nichts, die Bedingung ist erst damit erfüllt.
+
 ## Context
 
 `Zahlung` vermischt Bankbewegung und wirtschaftliche Klassifizierung. `Rechnung` ist ein Belegkopf, `WegEinheit` enthält aktuelle Eigentümer-/MEA-Strings. Jahreszuordnungen und Saldenstichtage sind verteilt; einige Abfragen ignorieren WEG oder enden am 30.12. Das bisherige HGA-Array ist weder Buchungsjournal noch versionierter Inputvertrag. Die Strangler-Migration muss bestehende Ergebnisse und Identitäten erhalten.
