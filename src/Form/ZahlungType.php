@@ -2,6 +2,8 @@
 
 namespace App\Form;
 
+use App\Entity\Weg;
+use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
 use Symfony\Component\Form\Extension\Core\Type\NumberType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
@@ -12,6 +14,17 @@ class ZahlungType extends BaseZahlungType
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder
+            ->add('weg', EntityType::class, [
+                'class' => Weg::class,
+                'choices' => $this->wegChoices(),
+                'choice_label' => 'bezeichnung',
+                'label' => 'WEG',
+                'placeholder' => 'WEG auswählen',
+                'required' => true,
+                'mapped' => false,
+                'data' => $options['assigned_weg'],
+                'disabled' => null !== $options['assigned_weg'],
+            ])
             ->add('datum', DateType::class, [
                 'widget' => 'single_text',
                 'label' => 'Datum',

@@ -1,0 +1,210 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Buchungen der Periode{% endblock %}
+
+{% set card = 'p-4 mb-4 bg-white dark:bg-gray-800 rounded-lg shadow' %}
+{% set primary = 'text-white bg-blue-700 hover:bg-blue-800 font-medium rounded-lg text-sm px-4 py-2' %}
+{% set secondary = 'text-gray-700 bg-white border border-gray-300 hover:bg-gray-100 font-medium rounded-lg text-sm px-4 py-2' %}
+{% set input = 'bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg p-2' %}
+{% set statusLabels = {proposed: 'Zu prüfen', confirmed: 'Bestätigt', rejected: 'Zurückgewiesen', superseded: 'Ersetzt'} %}
+{% set entriesByStatus = {proposed: [], confirmed: [], rejected: []} %}
+{% for row in state.entries %}
+    {% set status = row.entry.reviewStatus.value %}
+    {% set entriesByStatus = entriesByStatus|merge({(status): (entriesByStatus[status]|default([]))|merge([row])}) %}
+{% endfor %}
+{% set links = state.links %}
+{% set linksOpen = links.remove or links.withdraw or links.add or links.map %}
+
+{% macro money(minorUnits) %}{{ (minorUnits / 100)|number_format(2, ',', '.') }} €{% endmacro %}
+{% macro all() %}<input type="checkbox" aria-label="Alle auswählen" onclick="this.closest('table').querySelectorAll('tbody input[type=checkbox]').forEach((box) => { box.checked = this.checked; })">{% endmacro %}
+
+{% block body %}
+<div class="antialiased bg-gray-50 dark:bg-gray-900">
+    {% include 'components/sidebar.html.twig' %}
+    <main class="p-4 md:ml-64 h-auto pt-6">
+        <div class="container mx-auto text-sm text-gray-700 dark:text-gray-300">
+            <a href="{{ path('app_abrechnungsperiode_index') }}" class="text-blue-700 hover:underline">Zurück zu den Perioden</a>
+            <a href="{{ path('app_abrechnungsperiode_vorschau', {id: period.id}) }}" class="ml-4 text-blue-700 hover:underline">Vorschau der Abrechnung</a>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white mt-2 mb-2">Buchungen {{ period.startDate|date('d.m.Y') }} bis {{ period.endDate|date('d.m.Y') }}</h1>
+            <p class="mb-4">{{ period.weg.bezeichnung }}. Jede Zahlung wird eine Buchung, denn Kosten zählen im Jahr der Zahlung. Rechnungen werden mit den Buchungen ihrer Zahlungen verknüpft.</p>
+
+            {% for type, messages in app.flashes(['success', 'error']) %}
+                {% for message in messages %}
+                    <div role="alert" class="p-4 mb-4 rounded-lg {{ type == 'success' ? 'text-green-800 bg-green-50' : 'text-red-800 bg-red-50' }}">{{ message }}</div>
+                {% endfor %}
+            {% endfor %}
+
+            <section class="{{ card }}" data-section="offen">
+                <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">Stand</h2>
+                {% if period.status.value == 'closed' %}
+                    <p>Die Periode ist abgeschlossen. Ihre Buchungen sind gesperrt.</p>
+                {% elseif blockers %}
+                    <ul class="list-disc pl-5">{% for blocker in blockers %}<li>{{ blocker }}</li>{% endfor %}</ul>
+                {% else %}
+                    <p class="text-green-700 dark:text-green-400">Keine offenen Punkte. Die Periode kann auf der Seite Perioden abgeschlossen werden.</p>
+                {% endif %}
+            </section>
+
+            {% if state.unclear %}
+                <section class="{{ card }}" data-section="unklar">
+                    <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">Zuerst klären ({{ state.unclear|length }})</h2>
+                    <ul class="list-disc pl-5">
+                        {% for row in state.unclear %}
+                            <li>
+                                <a class="text-blue-700 hover:underline" href="{{ path(row.type == 'invoice' ? 'app_rechnung_edit' : 'app_zahlung_edit', {id: row.id}) }}">{{ row.type == 'invoice' ? 'Rechnung' : 'Zahlung' }} {{ row.id }}</a>:
+                                {{ row.reason }}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </section>
+            {% endif %}
+
+            {% if state.changed or linksOpen %}
+                <form method="post" class="{{ card }}" data-section="geaendert">
+                    <input type="hidden" name="_token" value="{{ csrf_token('abrechnungsperiode_' ~ period.id) }}">
+                    <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">Nach der Übernahme geändert</h2>
+                    {% if state.changed %}
+                        <ul class="mb-2">
+                            {% for row in state.changed %}
+                                <li><label><input type="checkbox" name="zahlungen[]" value="{{ row.payment.id }}" checked> Zahlung {{ row.payment.id }} vom {{ row.payment.datum|date('d.m.Y') }}, jetzt {{ row.payment.betrag|number_format(2, ',', '.') }} €, Buchung {{ row.entry.id }} mit {{ _self.money(row.entry.amount.minorUnits) }}</label></li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                    {% if linksOpen %}<p class="mb-2">Rechnungen und Buchungen passen nicht mehr zusammen.</p>{% endif %}
+                    <p class="mb-3">Ändern sich Betrag oder Datum, muss die Buchung danach neu bestätigt werden.</p>
+                    {% if editable %}<button name="aktion" value="aktualisieren" class="{{ primary }}">Buchungen aktualisieren</button>{% endif %}
+                </form>
+            {% endif %}
+
+            {% if state.payments or state.invoices %}
+                <form method="post" class="{{ card }}" data-section="uebernehmen">
+                    <input type="hidden" name="_token" value="{{ csrf_token('abrechnungsperiode_' ~ period.id) }}">
+                    <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">Noch nicht übernommen ({{ state.payments|length + state.invoices|length }})</h2>
+                    {% if state.payments %}
+                        <p class="mb-2">Die Art ist vorgeschlagen. Bitte vor dem Übernehmen prüfen.</p>
+                        <div class="overflow-x-auto mb-4">
+                            <table class="w-full text-left">
+                                <thead class="text-xs uppercase bg-gray-50 dark:bg-gray-700"><tr>
+                                    <th class="p-2">{% if editable %}{{ _self.all() }}{% endif %}</th><th class="p-2">Datum</th><th class="p-2">Zahlung</th><th class="p-2">Kostenkonto</th><th class="p-2 text-right">Betrag</th><th class="p-2">Art</th>
+                                </tr></thead>
+                                <tbody>
+                                    {% for row in state.payments %}
+                                        {% set payment = row.payment %}
+                                        <tr class="border-b dark:border-gray-700" data-payment="{{ payment.id }}">
+                                            <td class="p-2">{% if editable %}<input type="checkbox" name="zahlungen[]" value="{{ payment.id }}" aria-label="Zahlung {{ payment.id }}">{% endif %}</td>
+                                            <td class="p-2 whitespace-nowrap">{{ payment.datum|date('d.m.Y') }}</td>
+                                            <td class="p-2">{{ payment.bezeichnung }}<br><span class="text-gray-500">Nr. {{ payment.id }}{% if payment.rechnung %}, Rechnung {{ payment.rechnung.id }}{% endif %}</span></td>
+                                            <td class="p-2">{{ payment.kostenkonto ? payment.kostenkonto.nummer ~ ' ' ~ payment.kostenkonto.bezeichnung : 'Keines' }}</td>
+                                            <td class="p-2 text-right whitespace-nowrap">{{ payment.betrag|number_format(2, ',', '.') }} €</td>
+                                            <td class="p-2">
+                                                <select name="art[{{ payment.id }}]" class="{{ input }}" aria-label="Art der Zahlung {{ payment.id }}" {{ editable ? '' : 'disabled' }}>
+                                                    <option value="">Bitte wählen</option>
+                                                    {% for kind in kinds %}<option value="{{ kind.value }}" {{ row.kind and row.kind.value == kind.value ? 'selected' }}>{{ kind.label }}</option>{% endfor %}
+                                                </select>
+                                            </td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    {% endif %}
+                    {% if state.invoices %}
+                        <h3 class="font-medium text-gray-900 dark:text-white mb-1">Rechnungen mit offenem Betrag</h3>
+                        <p class="mb-2">Nur übernehmen, wenn die Rechnung wirklich noch offen ist. Fehlt nur die Verknüpfung mit der Zahlung, bitte zuerst die Zahlung bearbeiten. Doppelte Rechnungen bitte löschen.</p>
+                        <ul class="mb-4">
+                            {% for row in state.invoices %}
+                                <li data-invoice="{{ row.invoice.id }}">
+                                    {% if editable %}<input type="checkbox" name="rechnungen[]" value="{{ row.invoice.id }}" aria-label="Rechnung {{ row.invoice.id }}">{% endif %}
+                                    <a class="text-blue-700 hover:underline" href="{{ path('app_rechnung_edit', {id: row.invoice.id}) }}">Rechnung {{ row.invoice.id }}</a>
+                                    vom {{ row.invoice.datumLeistung|date('d.m.Y') }}{% if row.invoice.rechnungsnummer %}, Nummer {{ row.invoice.rechnungsnummer }}{% endif %}:
+                                    offen {{ _self.money(row.open.minorUnits) }} von {{ row.invoice.betragMitSteuern|number_format(2, ',', '.') }} €
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    {% endif %}
+                    {% if editable %}<button name="aktion" value="uebernehmen" class="{{ primary }}">Auswahl übernehmen</button>{% endif %}
+                </form>
+            {% endif %}
+
+            {% for status, rows in entriesByStatus %}
+                {% if rows %}
+                    <form method="post" class="{{ card }}" data-section="{{ status }}">
+                        <input type="hidden" name="_token" value="{{ csrf_token('abrechnungsperiode_' ~ period.id) }}">
+                        <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-2">{{ statusLabels[status] }} ({{ rows|length }})</h2>
+                        <div class="overflow-x-auto mb-4">
+                            <table class="w-full text-left">
+                                <thead class="text-xs uppercase bg-gray-50 dark:bg-gray-700"><tr>
+                                    <th class="p-2">{% if editable and status != 'rejected' %}{{ _self.all() }}{% endif %}</th><th class="p-2">Datum</th><th class="p-2">Buchung</th><th class="p-2">Art</th><th class="p-2 text-right">Betrag</th><th class="p-2">Nachweis für Betrag und Datum</th>{% if editable %}<th class="p-2"></th>{% endif %}
+                                </tr></thead>
+                                <tbody>
+                                    {% for row in rows %}
+                                        {% set entry = row.entry %}
+                                        <tr class="border-b dark:border-gray-700 align-top" data-entry="{{ entry.id }}">
+                                            <td class="p-2">{% if editable and status != 'rejected' %}<input type="checkbox" name="buchungen[]" value="{{ entry.id }}" aria-label="Buchung {{ entry.id }}">{% endif %}</td>
+                                            <td class="p-2 whitespace-nowrap">{{ entry.bookingDate|date('d.m.Y') }}</td>
+                                            <td class="p-2">
+                                                {{ row.payment ? row.payment.bezeichnung : (row.invoice ? 'Offener Betrag der Rechnung ' ~ row.invoice.id : 'Ohne Zahlung') }}
+                                                <br><span class="text-gray-500">Nr. {{ entry.id }}{% if row.payment %}, Zahlung {{ row.payment.id }}{% if row.payment.kostenkonto %}, Konto {{ row.payment.kostenkonto.nummer }}{% endif %}{% endif %}</span>
+                                                {% if row.state == 'changed' %}<br><span class="text-red-700">Die Zahlung wurde danach geändert.</span>{% elseif row.state == 'gone' and status != 'rejected' %}<br><span class="text-red-700">Zahlung oder Rechnung gehört nicht mehr zu dieser Periode.</span>{% endif %}
+                                            </td>
+                                            <td class="p-2">{{ row.kind ? row.kind.label : entry.category.value }}</td>
+                                            <td class="p-2 text-right whitespace-nowrap">{{ _self.money(entry.amount.minorUnits) }}</td>
+                                            <td class="p-2">
+                                                {% if row.complete %}
+                                                    {% set reference = row.proven.amount.evidenceReference %}
+                                                    {{ reference.locator ?? 'Vorhanden' }}{% if reference.documentVersion %} (Dokument {{ reference.documentVersion.document.id }}){% endif %}
+                                                {% else %}
+                                                    <span class="text-red-700">Fehlt</span>
+                                                {% endif %}
+                                            </td>
+                                            {% if editable %}
+                                                <td class="p-2">
+                                                    <details>
+                                                        <summary class="cursor-pointer text-blue-700">Ändern</summary>
+                                                        <div class="flex flex-col gap-2 mt-2">
+                                                            <input type="text" name="grund[{{ entry.id }}]" maxlength="1000" placeholder="Grund" aria-label="Grund für Buchung {{ entry.id }}" class="{{ input }}">
+                                                            {% if row.payment %}
+                                                                <select name="neue_art[{{ entry.id }}]" class="{{ input }}" aria-label="Neue Art der Buchung {{ entry.id }}">
+                                                                    {% for kind in kinds %}<option value="{{ kind.value }}" {{ row.kind and row.kind.value == kind.value ? 'selected' }}>{{ kind.label }}</option>{% endfor %}
+                                                                </select>
+                                                                <button name="aktion" value="vorschlagen:{{ entry.id }}" class="{{ secondary }}">Neu zur Prüfung vorlegen</button>
+                                                            {% endif %}
+                                                            {% if status != 'rejected' %}<button name="aktion" value="zurueckweisen:{{ entry.id }}" class="{{ secondary }}">Zurückweisen</button>{% endif %}
+                                                        </div>
+                                                    </details>
+                                                </td>
+                                            {% endif %}
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% if editable and status != 'rejected' %}
+                            <div class="flex flex-wrap gap-3 mb-3">
+                                {% if status == 'proposed' %}<button name="aktion" value="bestaetigen" class="{{ primary }}">Auswahl bestätigen</button>{% endif %}
+                                <button name="aktion" value="bankauszug" class="{{ secondary }}">Nachweise in Bankauszügen suchen</button>
+                            </div>
+                            <details>
+                                <summary class="cursor-pointer text-blue-700">Nachweis selbst angeben</summary>
+                                <div class="flex flex-wrap items-end gap-3 mt-2">
+                                    <label>Dokument
+                                        <select name="dokument" class="block mt-1 {{ input }}">
+                                            <option value="0">Kein gespeichertes Dokument</option>
+                                            {% for document in documents %}<option value="{{ document.id }}">{{ document.id }}: {{ document.dateiname }}</option>{% endfor %}
+                                        </select>
+                                    </label>
+                                    <label class="grow">Fundstelle
+                                        <input type="text" name="fundstelle" maxlength="500" placeholder="Zum Beispiel: Kontoauszug 3/2025, Blatt 2" class="block mt-1 w-full {{ input }}">
+                                    </label>
+                                    <label><input type="checkbox" name="verglichen" value="1"> Betrag und Datum der Auswahl stimmen mit dem Nachweis überein.</label>
+                                    <button name="aktion" value="nachweis" class="{{ secondary }}">Nachweis speichern</button>
+                                </div>
+                            </details>
+                        {% endif %}
+                    </form>
+                {% endif %}
+            {% endfor %}
+        </div>
+    </main>
+</div>
+{% endblock %}

@@ -23,7 +23,7 @@ class GenericRegexParser extends AbstractPdfParser
 
     public function parse(Dokument $dokument): Rechnung
     {
-        $pdfPath = $dokument->getAbsoluterPfad($this->projectDir);
+        $pdfPath = $this->documentFile($dokument);
         $text = $this->extractText($pdfPath);
 
         // Apply field mappings from configuration

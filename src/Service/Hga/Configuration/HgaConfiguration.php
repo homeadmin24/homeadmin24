@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Service\Hga\Configuration;
 
+use App\Entity\Weg;
 use App\Entity\WegEinheit;
 use App\Repository\KostenkontoRepository;
 use App\Repository\WegEinheitVorauszahlungRepository;
-use App\Repository\WirtschaftsplanConfigRepository;
+use App\Repository\WegWirtschaftsplanConfigRepository;
 use App\Service\Hga\ConfigurationInterface;
 use App\Service\SystemConfigService;
 
@@ -23,7 +24,7 @@ class HgaConfiguration implements ConfigurationInterface
         private WegEinheitVorauszahlungRepository $vorauszahlungRepository,
         private KostenkontoRepository $kostenkontoRepository,
         private SystemConfigService $systemConfigService,
-        private WirtschaftsplanConfigRepository $wirtschaftsplanConfigRepository,
+        private WegWirtschaftsplanConfigRepository $wirtschaftsplanConfigRepository,
     ) {
     }
 
@@ -64,29 +65,29 @@ class HgaConfiguration implements ConfigurationInterface
     /**
      * {@inheritdoc}
      */
-    public function getSectionHeaders(): array
+    public function getSectionHeaders(Weg $weg): array
     {
-        return $this->systemConfigService->getArray('hga.section_headers', []);
+        return $this->systemConfigService->getArray('hga.weg.' . $this->wegId($weg) . '.section_headers', []);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function getStandardTexts(): array
+    public function getStandardTexts(Weg $weg): array
     {
-        return $this->systemConfigService->getArray('hga.standard_texts', []);
+        return $this->systemConfigService->getArray('hga.weg.' . $this->wegId($weg) . '.standard_texts', []);
     }
 
     /**
      * {@inheritdoc}
      */
-    public function getWirtschaftsplanData(int $year = 2025): array
+    public function getWirtschaftsplanData(Weg $weg, int $year): array
     {
-        // Prefer dedicated wirtschaftsplan_config table (new approach)
-        $config = $this->wirtschaftsplanConfigRepository->findOneBy(['year' => $year]);
+        $this->wegId($weg);
+        $config = $this->wirtschaftsplanConfigRepository->findOneBy(['weg' => $weg, 'year' => $year]);
 
         if ($config) {
-            $data = $config->getData() ?? [];
+            $data = $config->getData();
 
             return [
                 'bank_balances' => $data['bank_balances'] ?? [],
@@ -99,11 +100,11 @@ class HgaConfiguration implements ConfigurationInterface
             ];
         }
 
-        // Fallback to legacy system_config keys
-        $prefix = "wirtschaftsplan.{$year}";
-        $systemConfigData = $this->systemConfigService->getWirtschaftsplanData($year);
-        $systemConfigData['balance_overrides'] = $this->systemConfigService->getArray("{$prefix}.balance_overrides", []);
+        throw new \DomainException('Explicit WEG economic plan required for report generation');
+    }
 
-        return $systemConfigData;
+    private function wegId(Weg $weg): int
+    {
+        return $weg->getId() ?? throw new \InvalidArgumentException('Persisted WEG required for HGA configuration');
     }
 }

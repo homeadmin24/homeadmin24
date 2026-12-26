@@ -12,7 +12,7 @@ class MaassParser extends AbstractPdfParser
      */
     public function parse(Dokument $dokument): Rechnung
     {
-        $pdfPath = $dokument->getAbsoluterPfad($this->projectDir);
+        $pdfPath = $this->documentFile($dokument);
         $text = $this->extractText($pdfPath);
 
         // Extract invoice data using specific patterns for Maaß invoices

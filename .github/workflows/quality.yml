@@ -1,0 +1,34 @@
+name: Application quality
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: ctype, iconv, mbstring, intl, pdo_mysql
+          tools: composer:v2
+          coverage: none
+      - name: Install locked dependencies without application hooks
+        run: composer install --no-interaction --prefer-dist --no-scripts
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Build assets for Twig controller tests
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Enforce tests, analysis and style (no deployment)
+        run: php bin/check-quality.php

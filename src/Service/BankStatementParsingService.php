@@ -4,35 +4,65 @@ declare(strict_types=1);
 
 namespace App\Service;
 
+use App\Accounting\Value\LegacyWegSource;
 use App\Entity\Dienstleister;
 use App\Entity\Dokument;
+use App\Entity\LegacyWegAssignment;
+use App\Entity\Weg;
 use App\Entity\Zahlung;
 use App\Repository\DienstleisterRepository;
+use App\Repository\LegacyWegAssignmentRepository;
 use App\Repository\ZahlungRepository;
-use App\Repository\ZahlungskategorieRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
+/**
+ * Legacy CSV contract; float amounts here are not canonical accounting values.
+ *
+ * @phpstan-type LegacyTransaction array{account: string, booking_date: \DateTime, value_date: \DateTime, booking_text: string, purpose: string, creditor_id: string, mandate_reference: string, end_to_end_reference: string, collector_reference: string, original_amount: string, charge_back_fee: string, partner: string, iban: string, bic: string, amount: float, currency: string, info: string}
+ * @phpstan-type PreviewTransaction array{date: string, type: string, typeClass: string, partner: string, purpose: string, amount: string, amountClass: string, status: string, statusClass: string, isDuplicate: bool}
+ */
 class BankStatementParsingService
 {
+    /** @var array<int, list<int>> */
+    private array $paymentIdsByWeg = [];
+
     public function __construct(
         private EntityManagerInterface $entityManager,
         private DienstleisterRepository $dienstleisterRepository,
         private ZahlungRepository $zahlungRepository,
-        private ZahlungskategorieRepository $zahlungskategorieRepository,
         private ZahlungKategorisierungService $kategorisierungService,
         private string $projectDir,
+        private LegacyWegAssignmentRepository $assignments,
     ) {
     }
 
+    /**
+     * @return array{totalCount: int, dateFrom: string, dateTo: string, incomeCount: int, incomeAmount: string, expenseCount: int, expenseAmount: string, newProvidersCount: int, newProviders: list<string>, duplicateCount: int, previewTransactions: list<PreviewTransaction>, allTransactions: non-empty-list<LegacyTransaction>}
+     */
     public function parseCSVPreview(Dokument $dokument): array
     {
-        $filePath = $dokument->getAbsoluterPfad($this->projectDir);
+        $filePath = DocumentStoragePath::existingFile($this->projectDir, $dokument->getDateipfad());
 
-        if (!file_exists($filePath)) {
+        if (null === $filePath) {
             throw new \Exception('CSV-Datei nicht gefunden');
+        }
+        $weg = $dokument->getWeg();
+        if (null === $weg || null === $weg->getId()) {
+            throw new \InvalidArgumentException('Explicit persisted WEG required for CSV preview');
         }
 
         $transactions = $this->parseCSVFile($filePath);
+        if ([] === $transactions) {
+            throw new \InvalidArgumentException('CSV-Datei enthält keine verarbeitbaren Buchungen');
+        }
+        foreach ($transactions as $transaction) {
+            $date = clone $transaction['booking_date'];
+            $date->setTime(0, 0, 0);
+            $amount = number_format($transaction['amount'], 2, '.', '');
+            if (null !== $this->zahlungRepository->findUnassignedByDateAndAmount($date, $amount)) {
+                throw new \DomainException('Matching legacy payment needs an explicit WEG assignment before import');
+            }
+        }
 
         $newProviders = $this->getNewProviders($transactions);
 
@@ -46,15 +76,24 @@ class BankStatementParsingService
             'expenseAmount' => $this->formatAmount($this->sumByType($transactions, 'expense')),
             'newProvidersCount' => \count($newProviders),
             'newProviders' => $newProviders,
-            'duplicateCount' => $this->countDuplicates($transactions),
-            'previewTransactions' => $this->formatPreviewTransactions($transactions),
+            'duplicateCount' => $this->countDuplicates($transactions, $weg),
+            'previewTransactions' => $this->formatPreviewTransactions($transactions, $weg),
             'allTransactions' => $transactions,
         ];
     }
 
+    /**
+     * @param array{import_mode?: string, create_providers?: bool} $options
+     *
+     * @return array{imported: int, skipped: int, newProviders: int, categorized: int, uncategorized: int}
+     */
     public function importTransactions(Dokument $dokument, array $options = []): array
     {
-        $importAll = 'all' === $options['import_mode'];
+        $weg = $dokument->getWeg();
+        if (null === $weg || null === $weg->getId()) {
+            throw new \InvalidArgumentException('Explicit persisted WEG required for CSV import');
+        }
+        $importAll = 'all' === ($options['import_mode'] ?? 'new');
         $createProviders = $options['create_providers'] ?? true;
 
         error_log('Import starting - mode: ' . ($importAll ? 'all' : 'new-only') . ', create providers: ' . ($createProviders ? 'yes' : 'no'));
@@ -71,12 +110,13 @@ class BankStatementParsingService
         $skipped = 0;
         $newProviders = 0;
         $categorized = 0;
+        $createdPayments = [];
 
         foreach ($transactions as $transaction) {
-            error_log('Processing transaction: ' . $transaction['booking_date']->format('d.m.Y') . ' - ' . $transaction['partner'] . ' - ' . $transaction['amount']);
+            error_log('Processing transaction');
 
             // Skip duplicates if not importing all
-            if (!$importAll && $this->isDuplicate($transaction)) {
+            if (!$importAll && $this->isDuplicate($transaction, $weg)) {
                 error_log('Skipping duplicate transaction');
                 ++$skipped;
                 continue;
@@ -93,7 +133,7 @@ class BankStatementParsingService
 
             if (!$dienstleister && $createProviders) {
                 ++$newProviders;
-                error_log('Created new provider: ' . $transaction['partner']);
+                error_log('Created new provider');
             }
 
             // Create Zahlung
@@ -101,15 +141,17 @@ class BankStatementParsingService
                 $zahlung = $this->createZahlung($transaction, $dienstleister);
 
                 // Auto-categorize
-                if ($this->kategorisierungService->kategorisieren($zahlung)) {
+                if ($this->kategorisierungService->kategorisieren($zahlung, $weg)) {
                     ++$categorized;
                     error_log('Auto-categorized payment');
                 }
 
                 error_log('Created payment ID: ' . ($zahlung->getId() ?: 'pending'));
+                $createdPayments[] = $zahlung;
                 ++$imported;
             } catch (\Exception $e) {
-                error_log('Failed to create payment: ' . $e->getMessage());
+                error_log('Failed to create payment: ' . $e::class);
+                throw $e;
             }
         }
 
@@ -118,9 +160,18 @@ class BankStatementParsingService
         try {
             $this->entityManager->flush();
             error_log('After flush completed successfully');
+            foreach ($createdPayments as $zahlung) {
+                $zahlungId = $zahlung->getId();
+                if (null === $zahlungId) {
+                    throw new \LogicException('Payment ID missing after CSV import flush');
+                }
+                $this->entityManager->persist(new LegacyWegAssignment(LegacyWegSource::Zahlung, $zahlungId, $weg));
+            }
+            if ([] !== $createdPayments) {
+                $this->entityManager->flush();
+            }
         } catch (\Exception $e) {
-            error_log('Flush failed: ' . $e->getMessage());
-            error_log('Exception details: ' . $e->getFile() . ':' . $e->getLine());
+            error_log('Flush failed: ' . $e::class);
             throw $e;
         }
 
@@ -133,6 +184,7 @@ class BankStatementParsingService
         ];
     }
 
+    /** @return list<LegacyTransaction> */
     private function parseCSVFile(string $filePath): array
     {
         $transactions = [];
@@ -162,9 +214,9 @@ class BankStatementParsingService
         rewind($tempFile);
 
         // Skip header row
-        $header = fgetcsv($tempFile, 0, ';');
+        $header = fgetcsv($tempFile, 0, ';', '"', '\\');
 
-        while (($row = fgetcsv($tempFile, 0, ';')) !== false) {
+        while (($row = fgetcsv($tempFile, 0, ';', '"', '\\')) !== false) {
             if (\count($row) < 17) {
                 continue; // Skip incomplete rows
             }
@@ -218,6 +270,7 @@ class BankStatementParsingService
         return (float) $cleanAmount;
     }
 
+    /** @param non-empty-list<LegacyTransaction> $transactions */
     private function getMinDate(array $transactions): string
     {
         $dates = array_column($transactions, 'booking_date');
@@ -226,6 +279,7 @@ class BankStatementParsingService
         return reset($dates)->format('d.m.Y');
     }
 
+    /** @param non-empty-list<LegacyTransaction> $transactions */
     private function getMaxDate(array $transactions): string
     {
         $dates = array_column($transactions, 'booking_date');
@@ -234,6 +288,7 @@ class BankStatementParsingService
         return reset($dates)->format('d.m.Y');
     }
 
+    /** @param list<LegacyTransaction> $transactions */
     private function countByType(array $transactions, string $type): int
     {
         return \count(array_filter($transactions, static fn ($t) => ('income' === $type && $t['amount'] > 0)
@@ -241,6 +296,7 @@ class BankStatementParsingService
         ));
     }
 
+    /** @param list<LegacyTransaction> $transactions */
     private function sumByType(array $transactions, string $type): float
     {
         return array_sum(array_map(
@@ -250,11 +306,11 @@ class BankStatementParsingService
         ));
     }
 
-    private function countNewProviders(array $transactions): int
-    {
-        return \count($this->getNewProviders($transactions));
-    }
-
+    /**
+     * @param list<LegacyTransaction> $transactions
+     *
+     * @return list<string>
+     */
     private function getNewProviders(array $transactions): array
     {
         $partners = array_unique(array_column($transactions, 'partner'));
@@ -291,12 +347,13 @@ class BankStatementParsingService
         return $newProviders;
     }
 
-    private function countDuplicates(array $transactions): int
+    /** @param list<LegacyTransaction> $transactions */
+    private function countDuplicates(array $transactions, Weg $weg): int
     {
         $duplicates = 0;
 
         foreach ($transactions as $transaction) {
-            if ($this->isDuplicate($transaction)) {
+            if ($this->isDuplicate($transaction, $weg)) {
                 ++$duplicates;
             }
         }
@@ -304,8 +361,13 @@ class BankStatementParsingService
         return $duplicates;
     }
 
-    private function isDuplicate(array $transaction): bool
+    /** @param LegacyTransaction $transaction */
+    private function isDuplicate(array $transaction, Weg $weg): bool
     {
+        $allowedIds = $this->assignedPaymentIds($weg);
+        if ([] === $allowedIds) {
+            return false;
+        }
         // Format amount the same way as when creating payment (string with 2 decimals)
         $formattedAmount = number_format($transaction['amount'], 2, '.', '');
 
@@ -315,6 +377,7 @@ class BankStatementParsingService
 
         // Try exact match first (date + amount + purpose)
         $existing = $this->zahlungRepository->findOneBy([
+            'id' => $allowedIds,
             'datum' => $date,
             'betrag' => $formattedAmount,
             'bezeichnung' => $transaction['purpose'],
@@ -339,9 +402,11 @@ class BankStatementParsingService
                     ->where('z.datum = :datum')
                     ->andWhere('z.betrag = :betrag')
                     ->andWhere('z.dienstleister = :dienstleister')
+                    ->andWhere('z.id IN (:allowedIds)')
                     ->setParameter('datum', $date)
                     ->setParameter('betrag', $formattedAmount)
                     ->setParameter('dienstleister', $dienstleister)
+                    ->setParameter('allowedIds', $allowedIds)
                     ->getQuery()
                     ->getOneOrNullResult();
 
@@ -351,16 +416,18 @@ class BankStatementParsingService
             }
 
             // Check for eigentuemer match (income - Hausgeld payments)
-            $eigentuemer = $this->findEigentuemer($transaction['partner']);
+            $eigentuemer = $this->findEigentuemer($transaction['partner'], $weg);
             if ($eigentuemer) {
                 $qb = $this->zahlungRepository->createQueryBuilder('z');
                 $existing = $qb
                     ->where('z.datum = :datum')
                     ->andWhere('z.betrag = :betrag')
                     ->andWhere('z.eigentuemer = :eigentuemer')
+                    ->andWhere('z.id IN (:allowedIds)')
                     ->setParameter('datum', $date)
                     ->setParameter('betrag', $formattedAmount)
                     ->setParameter('eigentuemer', $eigentuemer)
+                    ->setParameter('allowedIds', $allowedIds)
                     ->getQuery()
                     ->getOneOrNullResult();
 
@@ -373,11 +440,16 @@ class BankStatementParsingService
         return false;
     }
 
-    private function formatPreviewTransactions(array $transactions): array
+    /**
+     * @param list<LegacyTransaction> $transactions
+     *
+     * @return list<PreviewTransaction>
+     */
+    private function formatPreviewTransactions(array $transactions, Weg $weg): array
     {
-        return array_map(function ($transaction) {
+        return array_map(function ($transaction) use ($weg) {
             $isIncome = $transaction['amount'] > 0;
-            $isDuplicate = $this->isDuplicate($transaction);
+            $isDuplicate = $this->isDuplicate($transaction, $weg);
 
             // If no partner (bank fees), show KSK bank name
             $partner = $transaction['partner'];
@@ -534,10 +606,10 @@ class BankStatementParsingService
      * Find WegEinheit (property owner) by partner name.
      * Matches partner name against miteigentuemer field using fuzzy matching.
      */
-    private function findEigentuemer(string $partnerName): ?\App\Entity\WegEinheit
+    private function findEigentuemer(string $partnerName, Weg $weg): ?\App\Entity\WegEinheit
     {
         $wegEinheitRepository = $this->entityManager->getRepository(\App\Entity\WegEinheit::class);
-        $allEinheiten = $wegEinheitRepository->findAll();
+        $allEinheiten = $wegEinheitRepository->findBy(['weg' => $weg]);
 
         $normalizedPartner = $this->normalizeString($partnerName);
 
@@ -557,6 +629,17 @@ class BankStatementParsingService
         }
 
         return $bestMatch;
+    }
+
+    /** @return list<int> */
+    private function assignedPaymentIds(Weg $weg): array
+    {
+        $wegId = $weg->getId();
+        if (null === $wegId) {
+            throw new \InvalidArgumentException('Persisted WEG required');
+        }
+
+        return $this->paymentIdsByWeg[$wegId] ??= $this->assignments->sourceIdsForWegs(LegacyWegSource::Zahlung, [$weg]);
     }
 
     /**
@@ -593,9 +676,11 @@ class BankStatementParsingService
         // Calculate score based on MINIMUM word count to handle single vs. multiple owner names
         $minWords = min(\count($words1), \count($words2));
 
-        return $minWords > 0 ? $matchCount / $minWords : 0.0;
+        // explode() always yields at least one element, even for an empty name.
+        return $matchCount / $minWords;
     }
 
+    /** @param LegacyTransaction $transaction */
     private function createZahlung(array $transaction, ?Dienstleister $dienstleister): Zahlung
     {
         $zahlung = new Zahlung();

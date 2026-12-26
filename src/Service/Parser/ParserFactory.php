@@ -75,7 +75,6 @@ class ParserFactory
         $llmParser = $this->createLlmParser($provider);
         if ($llmParser->isProviderAvailable()) {
             $this->logger->info('ParserFactory: Using LlmParser as fallback', [
-                'dienstleister' => $dienstleister->getBezeichnung(),
                 'provider' => $provider,
             ]);
 
@@ -83,9 +82,7 @@ class ParserFactory
         }
 
         // No parser available - return GenericRegexParser (will likely fail gracefully)
-        $this->logger->warning('ParserFactory: No parser configured and LLM not available', [
-            'dienstleister' => $dienstleister->getBezeichnung(),
-        ]);
+        $this->logger->warning('ParserFactory: No parser configured and LLM not available');
 
         return new GenericRegexParser($dienstleister, $this->projectDir);
     }

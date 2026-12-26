@@ -4,6 +4,7 @@ namespace App\Form;
 
 use App\Entity\Weg;
 use App\Repository\WegRepository;
+use App\Security\WegMembershipAccess;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
@@ -14,14 +15,17 @@ class AbrechnungGenerateType extends AbstractType
 {
     public function __construct(
         private WegRepository $wegRepository,
+        private WegMembershipAccess $wegAccess,
     ) {
     }
 
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        $wegIds = $this->wegAccess->readableWegIds();
         $builder
             ->add('weg', EntityType::class, [
                 'class' => Weg::class,
+                'choices' => [] === $wegIds ? [] : $this->wegRepository->findBy(['id' => $wegIds]),
                 'choice_label' => 'bezeichnung',
                 'placeholder' => 'WEG auswählen...',
                 'attr' => [
@@ -29,7 +33,6 @@ class AbrechnungGenerateType extends AbstractType
                 ],
                 'label' => 'WEG',
                 'required' => true,
-                'data' => $this->wegRepository->findOneBy([]), // Preselect first WEG
             ])
             ->add('jahr', ChoiceType::class, [
                 'choices' => [

@@ -32,6 +32,7 @@ class AiQueryResponse
     #[ORM\Column(type: Types::TEXT)]
     private string $query;
 
+    /** @var array<array-key, mixed> */
     #[ORM\Column(type: Types::JSON)]
     private array $context = [];
 
@@ -47,10 +48,13 @@ class AiQueryResponse
     #[ORM\Column(type: Types::FLOAT, nullable: true)]
     private ?float $cost = null; // in EUR
 
+    #[ORM\OneToOne(mappedBy: 'response', targetEntity: AiQueryResponseWeg::class, cascade: ['persist', 'remove'])]
+    private ?AiQueryResponseWeg $tenantAssignment = null;
+
     #[ORM\Column(length: 10, nullable: true)]
     private ?string $userRating = null; // 'good', 'bad', null
 
-    #[ORM\Column]
+    #[ORM\Column(options: ['default' => false])]
     private bool $wasUsedForTraining = false;
 
     #[ORM\Column]
@@ -78,11 +82,13 @@ class AiQueryResponse
         return $this;
     }
 
+    /** @return array<array-key, mixed> */
     public function getContext(): array
     {
         return $this->context;
     }
 
+    /** @param array<array-key, mixed> $context */
     public function setContext(array $context): static
     {
         $this->context = $context;
@@ -134,6 +140,18 @@ class AiQueryResponse
     public function setCost(?float $cost): static
     {
         $this->cost = $cost;
+
+        return $this;
+    }
+
+    public function getWeg(): ?Weg
+    {
+        return $this->tenantAssignment?->getWeg();
+    }
+
+    public function setWeg(?Weg $weg): static
+    {
+        $this->tenantAssignment = null === $weg ? null : new AiQueryResponseWeg($this, $weg);
 
         return $this;
     }

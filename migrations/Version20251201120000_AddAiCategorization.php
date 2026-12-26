@@ -11,7 +11,7 @@ use Doctrine\Migrations\AbstractMigration;
  * Add AI categorization support tables and fields
  * - Add ai_confidence and ai_reasoning to zahlung table
  * - Create kategorisierung_correction table for tracking corrections
- * - Create kategorisierung_pattern_stats table for pattern analytics
+ * - Create kategorisierung_pattern_stats table for pattern analytics.
  */
 final class Version20251201120000_AddAiCategorization extends AbstractMigration
 {

@@ -5,6 +5,7 @@
     {{ form_errors(form) }}
 
     <div class="grid grid-cols-1 gap-4 mb-4">
+        {{ form_row(form.weg) }}
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
                 {{ form_row(form.datum, {'row_attr': {'class': 'mb-0'}}) }}

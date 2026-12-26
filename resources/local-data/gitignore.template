@@ -1,0 +1,2 @@
+# Private local files: never commit, even if a parent later becomes a repository.
+*

@@ -1,0 +1,3 @@
+account;booking_date;value_date;booking_text;purpose;creditor_id;mandate_reference;end_to_end_reference;collector_reference;original_amount;charge_back_fee;partner;iban;bic;amount;currency;info
+SYNTHETIC;03.01.2025;03.01.2025;GUTSCHR;Synthetic payment;;;;;;;Synthetic Person;;;1.234,56;EUR;synthetic
+SYNTHETIC;02.01.2025;02.01.2025;LASTSCHRIFT;Synthetic expense;;;;;;;Synthetic Vendor;;;-42,10;EUR;synthetic

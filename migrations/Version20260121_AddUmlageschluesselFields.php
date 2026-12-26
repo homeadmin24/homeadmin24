@@ -8,7 +8,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Add gesamtumlage and umlage_typ fields to umlageschluessel table
+ * Add gesamtumlage and umlage_typ fields to umlageschluessel table.
  */
 final class Version20260121_AddUmlageschluesselFields extends AbstractMigration
 {

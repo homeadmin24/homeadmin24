@@ -1,0 +1,101 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Abrechnungsperioden{% endblock %}
+
+{% set labels = {open: 'Offen', reconciliation: 'In Abstimmung', ready: 'Bereit zum Abschluss', closed: 'Abgeschlossen'} %}
+{% set steps = {
+    open: {reconciliation: 'Abstimmung beginnen'},
+    reconciliation: {ready: 'Als bereit markieren', open: 'Wieder öffnen'},
+    ready: {closed: 'Endgültig abschließen', reconciliation: 'Zurück zur Abstimmung'},
+    closed: {}
+} %}
+
+{% block body %}
+<div class="antialiased bg-gray-50 dark:bg-gray-900">
+    {% include 'components/sidebar.html.twig' %}
+
+    <main class="p-4 md:ml-64 h-auto pt-6">
+        <div class="container mx-auto">
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white mb-2">Abrechnungsperioden</h1>
+            <p class="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                Eine Periode lässt sich erst abschließen, wenn keine offenen Punkte mehr bestehen. Danach sind ihre Buchungen gesperrt.
+            </p>
+
+            {% for type, messages in app.flashes(['success', 'error']) %}
+                {% for message in messages %}
+                    <div role="alert" class="p-4 mb-4 text-sm rounded-lg {{ type == 'success' ? 'text-green-800 bg-green-50' : 'text-red-800 bg-red-50' }}">{{ message }}</div>
+                {% endfor %}
+            {% endfor %}
+
+            {% if writableWegs %}
+                <form method="post" action="{{ path('app_abrechnungsperiode_new') }}" class="flex flex-wrap items-end gap-4 p-4 mb-4 bg-white dark:bg-gray-800 rounded-lg shadow">
+                    <input type="hidden" name="_token" value="{{ csrf_token('abrechnungsperiode_new') }}">
+                    <label class="text-sm font-medium text-gray-900 dark:text-white">WEG
+                        <select name="weg" class="block mt-1 bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg p-2.5">
+                            {% for weg in writableWegs %}<option value="{{ weg.id }}">{{ weg.bezeichnung }}</option>{% endfor %}
+                        </select>
+                    </label>
+                    <label class="text-sm font-medium text-gray-900 dark:text-white">Kalenderjahr
+                        <input type="number" name="jahr" min="2000" max="2100" required value="{{ 'now'|date('Y') - 1 }}" class="block mt-1 bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg p-2.5">
+                    </label>
+                    <button type="submit" class="text-white bg-blue-700 hover:bg-blue-800 font-medium rounded-lg text-sm px-5 py-2.5">Periode anlegen</button>
+                </form>
+            {% endif %}
+
+            {% for row in rows %}
+                {% set period = row.period %}
+                <section class="p-4 mb-4 bg-white dark:bg-gray-800 rounded-lg shadow" data-period="{{ period.id }}" data-status="{{ period.status.value }}">
+                    <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+                        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+                            {{ period.weg.bezeichnung }}, {{ period.startDate|date('d.m.Y') }} bis {{ period.endDate|date('d.m.Y') }}
+                        </h2>
+                        <span class="bg-blue-100 text-blue-800 text-xs font-medium px-2.5 py-0.5 rounded">{{ labels[period.status.value] }}</span>
+                    </div>
+
+                    {% if period.status.value == 'closed' %}
+                        <p class="text-sm text-gray-700 dark:text-gray-300">Abgeschlossen am {{ period.lockedAt|date('d.m.Y H:i') }}.</p>
+                    {% elseif row.blockers %}
+                        <h3 class="text-sm font-medium text-gray-900 dark:text-white mb-1">Offene Punkte</h3>
+                        <ul class="list-disc pl-5 text-sm text-gray-700 dark:text-gray-300">
+                            {% for blocker in row.blockers %}<li>{{ blocker }}</li>{% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="text-sm text-green-700 dark:text-green-400">Keine offenen Punkte.</p>
+                    {% endif %}
+
+                    <p class="mt-3"><a href="{{ path('app_abrechnungsperiode_buchungen', {id: period.id}) }}" class="text-sm text-blue-700 hover:underline">{{ row.writable and period.status.value != 'closed' ? 'Buchungen übernehmen und prüfen' : 'Buchungen ansehen' }}</a>
+                        <a href="{{ path('app_abrechnungsperiode_vorschau', {id: period.id}) }}" class="ml-4 text-sm text-blue-700 hover:underline">Vorschau der Abrechnung</a></p>
+
+                    {% if row.writable and steps[period.status.value] %}
+                        <form method="post" action="{{ path('app_abrechnungsperiode_status', {id: period.id}) }}" class="flex flex-wrap items-end gap-3 mt-4">
+                            <input type="hidden" name="_token" value="{{ csrf_token('abrechnungsperiode_' ~ period.id) }}">
+                            <label class="grow text-sm font-medium text-gray-900 dark:text-white">Grund
+                                <input type="text" name="grund" required maxlength="1000" class="block mt-1 w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg p-2.5">
+                            </label>
+                            {% for status, label in steps[period.status.value] %}
+                                {% set blocked = status in ['ready', 'closed'] and row.blockers %}
+                                <button type="submit" name="status" value="{{ status }}" {{ blocked ? 'disabled' }}
+                                        {% if status == 'closed' %}onclick="return confirm('Die Periode wird endgültig abgeschlossen und lässt sich nicht wieder öffnen. Fortfahren?')"{% endif %}
+                                        class="font-medium rounded-lg text-sm px-5 py-2.5 disabled:opacity-50 {{ loop.first ? 'text-white bg-blue-700 hover:bg-blue-800' : 'text-gray-700 bg-white border border-gray-300 hover:bg-gray-100' }}">{{ label }}</button>
+                            {% endfor %}
+                        </form>
+                    {% endif %}
+
+                    {% if row.changes %}
+                        <details class="mt-4 text-sm text-gray-700 dark:text-gray-300">
+                            <summary>Verlauf</summary>
+                            <ul class="mt-2 space-y-1">
+                                {% for change in row.changes %}
+                                    <li>{{ change.changedAt|date('d.m.Y H:i') }}, {{ change.actor.fullName }}: {{ labels[change.fromStatus.value] }} zu {{ labels[change.toStatus.value] }}. {{ change.reason }}</li>
+                                {% endfor %}
+                            </ul>
+                        </details>
+                    {% endif %}
+                </section>
+            {% else %}
+                <p class="p-4 bg-white dark:bg-gray-800 rounded-lg shadow text-sm text-gray-700 dark:text-gray-300">Es gibt noch keine Abrechnungsperiode.</p>
+            {% endfor %}
+        </div>
+    </main>
+</div>
+{% endblock %}

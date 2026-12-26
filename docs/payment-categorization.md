@@ -8,8 +8,8 @@
 
 ## Feature Behavior
 - Scope: Beschreibt die automatische Zuordnung von Zahlungen zu Kostenkonten inkl. AI-Fallback fuer unklare Faelle.
-- Inputs/Outputs: Eingaben sind Zahlungsdaten + historische Muster; Ausgabe ist eine kategorisierte Zahlung mit Confidence/Begruendung.
-- Invarianten: Duplikaterkennung und bestehende deterministic Rules duerfen durch AI nicht unterlaufen werden.
+- Inputs/Outputs: Eingaben sind Zahlungsdaten + historische Muster; Ausgabe ist eine regelbasiert kategorisierte Zahlung oder ein KI-Vorschlag mit Confidence/Begruendung.
+- Invarianten: Nur Regeln und Menschen schreiben ein Kostenkonto. Die KI legt ausschliesslich Vorschlaege an. Duplikaterkennung und bestehende deterministic Rules duerfen durch AI nicht unterlaufen werden.
 - Akzeptanz: Auto-Kategorisierungsquote steigt, manuelle Korrekturen sinken, und Korrekturen fliessen in spaetere Vorschlaege ein.
 
 ## Operational Runbook
@@ -71,6 +71,20 @@ public function suggestKostenkonto(
     array $availableKategorien = [],
 ): array
 ```
+
+### Review of AI Suggestions
+
+The AI never writes a Kostenkonto into a payment. Its answer is stored as `KostenkontoVorschlag`
+(table `kostenkonto_vorschlag`) and shown in the payment list.
+
+- **Bestätigen** writes the account into the payment and records who decided and when.
+- **Verwerfen** leaves the payment unchanged. The same account is not suggested again for it.
+- Both need write access to the WEG of the payment.
+- A payment that already has an account is never overwritten. Inactive accounts and accounts that the
+  payment category does not allow are neither stored nor confirmed.
+
+`Zahlung.aiConfidence` and `Zahlung.aiReasoning` are legacy fields. A payment that has them got its
+account directly from the AI, before the review step existed.
 
 ---
 

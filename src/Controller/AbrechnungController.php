@@ -2,17 +2,19 @@
 
 namespace App\Controller;
 
+use App\Accounting\Value\AccountingPermission;
 use App\Entity\Dokument;
 use App\Entity\Weg;
 use App\Entity\WegEinheit;
 use App\Entity\WegKontostand;
+use App\Entity\WegWirtschaftsplanConfig;
 use App\Form\AbrechnungGenerateType;
 use App\Form\WegKontostandType;
 use App\Repository\WegEinheitRepository;
 use App\Repository\WegKontostandRepository;
 use App\Repository\WegRepository;
-use App\Repository\WirtschaftsplanConfigRepository;
-use App\Service\Hga\Calculation\PaymentCalculationService;
+use App\Repository\WegWirtschaftsplanConfigRepository;
+use App\Security\WegMembershipAccess;
 use App\Service\Hga\HgaServiceInterface;
 use App\Service\Hga\Report\PdfReportGenerator;
 use App\Service\SystemConfigService;
@@ -33,8 +35,8 @@ class AbrechnungController extends AbstractController
         private WegRepository $wegRepository,
         private WegEinheitRepository $wegEinheitRepository,
         private WegKontostandRepository $wegKontostandRepository,
-        private WirtschaftsplanConfigRepository $wirtschaftsplanConfigRepository,
-        private PaymentCalculationService $paymentCalculationService,
+        private WegWirtschaftsplanConfigRepository $wirtschaftsplanConfigRepository,
+        private WegMembershipAccess $wegAccess,
     ) {
     }
 
@@ -72,6 +74,7 @@ class AbrechnungController extends AbstractController
             }
             $data = $form->getData();
             $weg = $data['weg'];
+            $this->wegAccess->assertAllowed($weg, AccountingPermission::Write);
             $jahr = $data['jahr'];
             $format = 'pdf';
 
@@ -81,6 +84,9 @@ class AbrechnungController extends AbstractController
             foreach ($einheitenIds as $einheitId) {
                 $einheit = $this->wegEinheitRepository->find($einheitId);
                 if ($einheit) {
+                    if ($einheit->getWeg()?->getId() !== $weg->getId()) {
+                        throw $this->createAccessDeniedException('Unit belongs to another WEG');
+                    }
                     $einheiten[] = $einheit;
                 }
             }
@@ -104,21 +110,27 @@ class AbrechnungController extends AbstractController
         }
 
         $hgaYear = (int) ($request->query->get('hga_year') ?: date('Y'));
+        $configWeg = $this->wegRepository->find($request->query->getInt('weg'));
+        if (null !== $configWeg) {
+            $this->wegAccess->assertAllowed($configWeg, AccountingPermission::Read);
+        }
 
-        $wirtschaftsplanConfigs = $this->wirtschaftsplanConfigRepository->findBy([], ['year' => 'DESC']);
+        $readableWegs = $this->wegRepository->findBy(['id' => $this->wegAccess->readableWegIds()]);
+        $wirtschaftsplanConfigs = $this->wirtschaftsplanConfigRepository->findBy(['weg' => $readableWegs], ['year' => 'DESC']);
         $wirtschaftsplanRows = [];
         foreach ($wirtschaftsplanConfigs as $config) {
             $wirtschaftsplanRows[] = [
                 'id' => $config->getId(),
                 'year' => $config->getYear(),
-                'json' => json_encode($config->getData() ?? [], \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE),
+                'wegName' => $config->getWeg()->getBezeichnung(),
+                'json' => json_encode($config->getData(), \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE),
                 'updatedAt' => $config->getUpdatedAt(),
                 'createdAt' => $config->getCreatedAt(),
             ];
         }
 
         // Load all Kontostände for all WEGs
-        $wegs = $this->wegRepository->findAll();
+        $wegs = $readableWegs;
         $kontostaende = [];
         foreach ($wegs as $weg) {
             $kontostaendeForWeg = $this->wegKontostandRepository->findBy(
@@ -136,6 +148,7 @@ class AbrechnungController extends AbstractController
 
         if ($kontostandForm->isSubmitted() && $kontostandForm->isValid()) {
             $kontostand = $kontostandForm->getData();
+            $this->wegAccess->assertAllowed($kontostand->getWeg(), AccountingPermission::Write);
             $this->entityManager->persist($kontostand);
             $this->entityManager->flush();
 
@@ -159,17 +172,20 @@ class AbrechnungController extends AbstractController
             'errors' => $errors,
             'hgaYear' => $hgaYear,
             'hgaSectionHeadersJson' => json_encode(
-                $systemConfigService->getArray('hga.section_headers', []),
+                null === $configWeg ? [] : $systemConfigService->getArray('hga.weg.' . $configWeg->getId() . '.section_headers', []),
                 \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE
             ),
             'hgaStandardTextsJson' => json_encode(
-                $systemConfigService->getArray('hga.standard_texts', []),
+                null === $configWeg ? [] : $systemConfigService->getArray('hga.weg.' . $configWeg->getId() . '.standard_texts', []),
                 \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE
             ),
             'kontostaende' => $kontostaende,
             'kontostandForm' => $kontostandForm,
             'kontostandEditForms' => $kontostandEditForms,
             'wirtschaftsplanRows' => $wirtschaftsplanRows,
+            'configWeg' => $configWeg,
+            'readableWegs' => $readableWegs,
+            'writableWegs' => $this->wegRepository->findBy(['id' => $this->wegAccess->writableWegIds()], ['bezeichnung' => 'ASC']),
             'wirtschaftsplanTemplateJson' => json_encode([
                 'bank_balances' => [],
                 'planned_expenses' => [
@@ -188,13 +204,22 @@ class AbrechnungController extends AbstractController
         SystemConfigService $systemConfigService,
     ): Response {
         $tab = 'hga-config';
+        if (!$this->isCsrfTokenValid('hga_config_update', $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Invalid CSRF token');
+        }
+        $weg = $this->wegRepository->find($request->request->getInt('weg_id'));
+        if (null === $weg) {
+            throw $this->createAccessDeniedException('Explicit WEG required');
+        }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Write);
 
         try {
             $sectionHeaders = $this->decodeJson($request->request->get('hga_section_headers', ''));
             $standardTexts = $this->decodeJson($request->request->get('hga_standard_texts', ''));
 
-            $systemConfigService->set('hga.section_headers', $sectionHeaders, 'hausgeldabrechnung', 'HGA section headers');
-            $systemConfigService->set('hga.standard_texts', $standardTexts, 'hausgeldabrechnung', 'HGA standard texts');
+            $prefix = 'hga.weg.' . $weg->getId();
+            $systemConfigService->set($prefix . '.section_headers', $sectionHeaders, 'hausgeldabrechnung', 'HGA section headers');
+            $systemConfigService->set($prefix . '.standard_texts', $standardTexts, 'hausgeldabrechnung', 'HGA standard texts');
 
             $systemConfigService->clearCache();
             $this->addFlash('success', 'HGA-Konfiguration gespeichert.');
@@ -204,6 +229,7 @@ class AbrechnungController extends AbstractController
 
         return $this->redirectToRoute('app_abrechnung_index', [
             'tab' => $tab,
+            'weg' => $weg->getId(),
         ]);
     }
 
@@ -218,6 +244,11 @@ class AbrechnungController extends AbstractController
 
         $year = (int) $request->request->get('plan_year', 0);
         $jsonInput = (string) $request->request->get('plan_json', '');
+        $weg = $this->wegRepository->find($request->request->getInt('weg_id'));
+        if (null === $weg) {
+            throw $this->createAccessDeniedException('Explicit WEG required');
+        }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Write);
 
         if ($year <= 0) {
             $this->addFlash('error', 'Bitte ein gültiges Plan-Jahr angeben.');
@@ -225,7 +256,7 @@ class AbrechnungController extends AbstractController
             return $this->redirectToRoute('app_abrechnung_index', ['tab' => 'wirtschaftsplan']);
         }
 
-        if ($this->wirtschaftsplanConfigRepository->findOneBy(['year' => $year])) {
+        if ($this->wirtschaftsplanConfigRepository->findOneBy(['weg' => $weg, 'year' => $year])) {
             $this->addFlash('error', 'Für dieses Plan-Jahr existiert bereits eine Konfiguration.');
 
             return $this->redirectToRoute('app_abrechnung_index', ['tab' => 'wirtschaftsplan']);
@@ -239,9 +270,7 @@ class AbrechnungController extends AbstractController
             return $this->redirectToRoute('app_abrechnung_index', ['tab' => 'wirtschaftsplan']);
         }
 
-        $config = new \App\Entity\WirtschaftsplanConfig();
-        $config->setYear($year);
-        $config->setData($data);
+        $config = new WegWirtschaftsplanConfig($weg, $year, $data);
         $this->entityManager->persist($config);
         $this->entityManager->flush();
 
@@ -251,8 +280,9 @@ class AbrechnungController extends AbstractController
     }
 
     #[Route('/wirtschaftsplan-config/{id}/update', name: 'app_abrechnung_wirtschaftsplan_config_update', methods: ['POST'])]
-    public function updateWirtschaftsplanConfig(Request $request, \App\Entity\WirtschaftsplanConfig $config): Response
+    public function updateWirtschaftsplanConfig(Request $request, WegWirtschaftsplanConfig $config): Response
     {
+        $this->wegAccess->assertAllowed($config->getWeg(), AccountingPermission::Write);
         if (!$this->isCsrfTokenValid('wirtschaftsplan_update' . $config->getId(), $request->request->get('_token'))) {
             $this->addFlash('error', 'Ungültiger Token.');
 
@@ -268,7 +298,7 @@ class AbrechnungController extends AbstractController
             return $this->redirectToRoute('app_abrechnung_index', ['tab' => 'wirtschaftsplan']);
         }
 
-        $existing = $this->wirtschaftsplanConfigRepository->findOneBy(['year' => $year]);
+        $existing = $this->wirtschaftsplanConfigRepository->findOneBy(['weg' => $config->getWeg(), 'year' => $year]);
         if ($existing && $existing->getId() !== $config->getId()) {
             $this->addFlash('error', 'Für dieses Plan-Jahr existiert bereits eine andere Konfiguration.');
 
@@ -293,8 +323,9 @@ class AbrechnungController extends AbstractController
     }
 
     #[Route('/wirtschaftsplan-config/{id}/delete', name: 'app_abrechnung_wirtschaftsplan_config_delete', methods: ['POST'])]
-    public function deleteWirtschaftsplanConfig(Request $request, \App\Entity\WirtschaftsplanConfig $config): Response
+    public function deleteWirtschaftsplanConfig(Request $request, WegWirtschaftsplanConfig $config): Response
     {
+        $this->wegAccess->assertAllowed($config->getWeg(), AccountingPermission::Write);
         if ($this->isCsrfTokenValid('wirtschaftsplan_delete' . $config->getId(), $request->request->get('_token'))) {
             $this->entityManager->remove($config);
             $this->entityManager->flush();
@@ -307,10 +338,21 @@ class AbrechnungController extends AbstractController
     #[Route('/vermoegen-config/update', name: 'app_abrechnung_vermoegen_config_update', methods: ['POST'])]
     public function updateVermoegenConfig(
         Request $request,
-        SystemConfigService $systemConfigService,
     ): Response {
         $tab = 'vermoegen-config';
         $year = (int) $request->request->get('hga_year', date('Y'));
+        if (!$this->isCsrfTokenValid('vermoegen_config_update', $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Invalid CSRF token');
+        }
+        $weg = $this->wegRepository->find($request->request->getInt('weg_id'));
+        if (null === $weg) {
+            throw $this->createAccessDeniedException('Explicit WEG required');
+        }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Write);
+        $config = $this->wirtschaftsplanConfigRepository->findOneBy(['weg' => $weg, 'year' => $year]);
+        if (null === $config) {
+            throw $this->createAccessDeniedException('WEG economic plan required');
+        }
 
         try {
             $rows = $request->request->all('vermoegen_rows');
@@ -354,22 +396,11 @@ class AbrechnungController extends AbstractController
                 'hausgeld_konto' => $this->normalizeAmount($bankBalancesInput['hausgeld_konto'] ?? null),
                 'ruecklagen_konto' => $this->normalizeAmount($bankBalancesInput['ruecklagen_konto'] ?? null),
             ];
-            $prefix = "wirtschaftsplan.{$year}";
-
-            $systemConfigService->set(
-                "{$prefix}.bank_balances",
-                $bankBalances,
-                'hausgeldabrechnung',
-                'Wirtschaftsplan bank balances'
-            );
-            $systemConfigService->set(
-                "{$prefix}.balance_overrides",
-                $balanceOverrides,
-                'hausgeldabrechnung',
-                'Wirtschaftsplan balance overrides'
-            );
-
-            $systemConfigService->clearCache();
+            $data = $config->getData();
+            $data['bank_balances'] = $bankBalances;
+            $data['balance_overrides'] = $balanceOverrides;
+            $config->setData($data);
+            $this->entityManager->flush();
             $this->addFlash('success', 'Vermoegen-Konfiguration gespeichert.');
         } catch (\Throwable $e) {
             $this->addFlash('error', 'Vermoegen-Konfiguration ungültig: ' . $e->getMessage());
@@ -378,6 +409,7 @@ class AbrechnungController extends AbstractController
         return $this->redirectToRoute('app_abrechnung_index', [
             'tab' => $tab,
             'hga_year' => $year,
+            'weg' => $weg->getId(),
         ]);
     }
 
@@ -388,6 +420,7 @@ class AbrechnungController extends AbstractController
         if (!$weg) {
             return new JsonResponse(['error' => 'WEG nicht gefunden'], 404);
         }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Read);
 
         $einheiten = $this->wegEinheitRepository->findBy(['weg' => $weg], ['nummer' => 'ASC']);
 
@@ -407,19 +440,19 @@ class AbrechnungController extends AbstractController
     #[Route('/{year}/preview/{unitNumber}', name: 'app_abrechnung_preview', methods: ['GET'])]
     public function preview(Request $request, int $year, string $unitNumber): Response
     {
+        $weg = $this->wegRepository->find($request->query->getInt('weg'));
+        if (null === $weg) {
+            throw $this->createNotFoundException('WEG required');
+        }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Read);
         try {
-            // Find the unit by number (search across all WEGs)
             $einheit = $this->wegEinheitRepository->findOneBy([
                 'nummer' => $unitNumber,
+                'weg' => $weg,
             ]);
 
             if (!$einheit) {
                 throw new \Exception(\sprintf('Unit %s not found', $unitNumber));
-            }
-
-            $weg = $einheit->getWeg();
-            if (!$weg) {
-                throw new \Exception(\sprintf('WEG for unit %s not found', $unitNumber));
             }
 
             // Validate inputs
@@ -442,6 +475,7 @@ class AbrechnungController extends AbstractController
                 'error' => $e->getMessage(),
                 'year' => $year,
                 'unitNumber' => $unitNumber,
+                'wegId' => $weg->getId(),
                 'generatedAt' => new \DateTime(),
             ]);
         }
@@ -450,19 +484,19 @@ class AbrechnungController extends AbstractController
     #[Route('/{year}/preview/{unitNumber}/mieter', name: 'app_abrechnung_preview_mieter', methods: ['GET'])]
     public function previewMieter(Request $request, int $year, string $unitNumber): Response
     {
+        $weg = $this->wegRepository->find($request->query->getInt('weg'));
+        if (null === $weg) {
+            throw $this->createNotFoundException('WEG required');
+        }
+        $this->wegAccess->assertAllowed($weg, AccountingPermission::Read);
         try {
-            // Find the unit by number (search across all WEGs)
             $einheit = $this->wegEinheitRepository->findOneBy([
                 'nummer' => $unitNumber,
+                'weg' => $weg,
             ]);
 
             if (!$einheit) {
                 throw new \Exception(\sprintf('Unit %s not found', $unitNumber));
-            }
-
-            $weg = $einheit->getWeg();
-            if (!$weg) {
-                throw new \Exception(\sprintf('WEG for unit %s not found', $unitNumber));
             }
 
             // Validate inputs
@@ -485,6 +519,7 @@ class AbrechnungController extends AbstractController
                 'error' => $e->getMessage(),
                 'year' => $year,
                 'unitNumber' => $unitNumber,
+                'wegId' => $weg->getId(),
                 'generatedAt' => new \DateTime(),
             ]);
         }
@@ -493,6 +528,7 @@ class AbrechnungController extends AbstractController
     #[Route('/kontostand/{id}/edit', name: 'app_abrechnung_kontostand_edit', methods: ['GET', 'POST'])]
     public function editKontostand(Request $request, WegKontostand $kontostand): Response
     {
+        $this->wegAccess->assertAllowed($kontostand->getWeg(), AccountingPermission::Write);
         if ($request->isMethod('GET')) {
             return $this->redirectToRoute('app_abrechnung_index', [
                 'tab' => 'kontostaende',
@@ -512,6 +548,7 @@ class AbrechnungController extends AbstractController
         }
 
         if ($form->isSubmitted() && $form->isValid()) {
+            $this->wegAccess->assertAllowed($kontostand->getWeg(), AccountingPermission::Write);
             $existing = $this->wegKontostandRepository->findOneBy([
                 'weg' => $kontostand->getWeg(),
                 'year' => $kontostand->getYear(),
@@ -534,6 +571,7 @@ class AbrechnungController extends AbstractController
     #[Route('/kontostand/{id}/delete', name: 'app_abrechnung_kontostand_delete', methods: ['POST'])]
     public function deleteKontostand(Request $request, WegKontostand $kontostand): Response
     {
+        $this->wegAccess->assertAllowed($kontostand->getWeg(), AccountingPermission::Write);
         if ($this->isCsrfTokenValid('delete' . $kontostand->getId(), $request->request->get('_token'))) {
             $this->entityManager->remove($kontostand);
             $this->entityManager->flush();
@@ -561,140 +599,6 @@ class AbrechnungController extends AbstractController
         }
 
         return $decoded;
-    }
-
-    /**
-     * @param array<string, mixed> $balanceOverrides
-     *
-     * @return array<int, array<string, string|int>>
-     */
-    private function buildVermoegenRows(array $balanceOverrides, int $hgaYear): array
-    {
-        $rows = [];
-
-        foreach ($balanceOverrides as $yearKey => $yearData) {
-            if (!\is_array($yearData)) {
-                continue;
-            }
-
-            $year = (int) $yearKey;
-            if ($year <= 0) {
-                continue;
-            }
-
-            if (!isset($yearData['hausgeld']) && !isset($yearData['ruecklagen']) && !isset($yearData['ruecklage'])) {
-                continue;
-            }
-
-            $rows[] = $this->formatVermoegenRow(
-                $year,
-                $this->readAccountValue($yearData, 'hausgeld', 'start'),
-                $this->readAccountValue($yearData, 'hausgeld', 'end'),
-                $this->readAccountValue($yearData, 'ruecklagen', 'start'),
-                $this->readAccountValue($yearData, 'ruecklagen', 'end'),
-            );
-        }
-
-        if ([] === $rows) {
-            $rows[] = $this->formatVermoegenRow($hgaYear - 1, null, null, null, null);
-            $rows[] = $this->formatVermoegenRow($hgaYear, null, null, null, null);
-        }
-
-        usort($rows, static function (array $left, array $right): int {
-            return $left['year'] <=> $right['year'];
-        });
-
-        return array_values($rows);
-    }
-
-    /**
-     * @param array<string, mixed> $balanceOverrides
-     *
-     * @return array<string, mixed>
-     */
-    private function buildVermoegenRechnerischerEndbestandHint(array $balanceOverrides, int $year): array
-    {
-        $yearData = $balanceOverrides[(string) $year] ?? $balanceOverrides[$year] ?? null;
-        if (!\is_array($yearData)) {
-            return [
-                'hasData' => false,
-                'year' => $year,
-            ];
-        }
-
-        $hausgeldStart = $this->readAccountValue($yearData, 'hausgeld', 'start');
-        $ruecklagenStart = $this->readAccountValue($yearData, 'ruecklagen', 'start');
-
-        $paymentSummary = $this->paymentCalculationService->getVermoegenPaymentSummary($year);
-        $hausgeldIncome = (float) ($paymentSummary['hausgeld_income'] ?? 0);
-        $hausgeldExpense = (float) ($paymentSummary['hausgeld_expense'] ?? 0);
-        $ruecklagenIncome = (float) ($paymentSummary['ruecklage_income'] ?? 0);
-        $ruecklagenExpense = (float) ($paymentSummary['ruecklage_expense'] ?? 0);
-
-        $rechHausgeld = null;
-        if (null !== $hausgeldStart) {
-            $rechHausgeld = $hausgeldStart + $hausgeldIncome + $hausgeldExpense;
-        }
-
-        $rechRuecklage = null;
-        if (null !== $ruecklagenStart) {
-            $rechRuecklage = $ruecklagenStart + $ruecklagenIncome + $ruecklagenExpense;
-        }
-
-        $rechTotal = null;
-        if (null !== $rechHausgeld && null !== $rechRuecklage) {
-            $rechTotal = $rechHausgeld + $rechRuecklage;
-        }
-
-        return [
-            'hasData' => null !== $rechHausgeld || null !== $rechRuecklage,
-            'year' => $year,
-            'hausgeld' => $rechHausgeld,
-            'ruecklagen' => $rechRuecklage,
-            'gesamt' => $rechTotal,
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $yearData
-     */
-    private function readAccountValue(array $yearData, string $accountKey, string $field): ?float
-    {
-        $accountData = $yearData[$accountKey] ?? ('ruecklagen' === $accountKey ? ($yearData['ruecklage'] ?? null) : null);
-        if (!\is_array($accountData)) {
-            return null;
-        }
-
-        if (!\array_key_exists($field, $accountData)) {
-            return null;
-        }
-
-        return $this->normalizeAmount($accountData[$field]);
-    }
-
-    private function formatVermoegenRow(
-        int $year,
-        ?float $hausgeldStart,
-        ?float $hausgeldEnd,
-        ?float $ruecklagenStart,
-        ?float $ruecklagenEnd,
-    ): array {
-        return [
-            'year' => $year,
-            'hausgeld_start' => $this->formatAmount($hausgeldStart),
-            'hausgeld_end' => $this->formatAmount($hausgeldEnd),
-            'ruecklagen_start' => $this->formatAmount($ruecklagenStart),
-            'ruecklagen_end' => $this->formatAmount($ruecklagenEnd),
-        ];
-    }
-
-    private function formatAmount(?float $value): string
-    {
-        if (null === $value) {
-            return '';
-        }
-
-        return number_format($value, 2, '.', '');
     }
 
     /**
@@ -783,6 +687,7 @@ class AbrechnungController extends AbstractController
         return $generatedFiles;
     }
 
+    /** @param array<array-key, mixed> $hgaData */
     private function saveToDocumentSystem(string $filePath, Weg $weg, WegEinheit $einheit, int $jahr, string $format, array $hgaData, string $reportType = 'eigentuemer'): Dokument
     {
         $fileName = basename($filePath);

@@ -4,6 +4,12 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    # The AI services are optional. Pages that only depend on them indirectly, such as the
+    # document upload, must work without these settings.
+    env(OLLAMA_URL): 'http://ollama:11434'
+    env(OLLAMA_MODEL): 'llama3.1:8b'
+    env(DOCINTEL_URL): 'http://doc-intel:8000'
+    env(DOCINTEL_ENABLED): 'false'
 
 services:
     # default configuration for services in *this* file
@@ -18,6 +24,7 @@ services:
         exclude:
             - '../src/DependencyInjection/'
             - '../src/Entity/'
+            - '../src/Accounting/Value/'
             - '../src/Kernel.php'
 
     # add more service definitions when explicit configuration is needed
@@ -43,6 +50,44 @@ services:
     # HGA Service Configuration
     App\Service\Hga\CalculationInterface:
         alias: App\Service\Hga\Calculation\DistributionService
+
+    App\Accounting\Value\AccountingPeriodReadiness:
+        alias: App\Service\Accounting\CanonicalAccountingPeriodReadiness
+
+    App\Service\Accounting\LegacyPeriodSourceReader:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
+    App\Service\Accounting\BankExportEvidenceFinder:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
+    App\Service\Accounting\PeriodTakeoverService:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
+    App\Service\Accounting\DocumentVersionStorage:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
+    App\Service\Accounting\CanonicalHgaReportService:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
+    App\Service\Accounting\DocumentVersionService:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
+    App\Accounting\Backfill\LegacyBackfillOperationApplier:
+        alias: App\Service\Accounting\CanonicalLegacyBackfillOperationApplier
+
+    App\Service\Accounting\CanonicalLegacyBackfillOperationApplier:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
+
+    App\Command\LegacyBackfillPreviewCommand:
+        arguments:
+            $projectDir: '%kernel.project_dir%'
         
     App\Service\Hga\Configuration\HgaConfiguration: ~
     App\Service\Hga\ConfigurationInterface:
@@ -80,11 +125,13 @@ services:
         arguments:
             $apiKey: '%env(ANTHROPIC_API_KEY)%'
             $enabled: '%env(bool:AI_CLAUDE_ENABLED)%'
+            $globallyEnabled: '%env(bool:AI_ENABLED)%'
 
     App\Service\AI\DocIntelProvider:
         arguments:
             $baseUrl: '%env(DOCINTEL_URL)%'
             $enabled: '%env(bool:DOCINTEL_ENABLED)%'
+            $globallyEnabled: '%env(bool:AI_ENABLED)%'
 
     App\Service\ZahlungKategorisierungService:
         arguments:

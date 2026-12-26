@@ -3,12 +3,20 @@
 
 namespace App\Controller;
 
+use App\Accounting\Value\AccountingPermission;
+use App\Accounting\Value\LegacyWegSource;
+use App\Entity\Accounting\AccountingEntryInvoiceLink;
 use App\Entity\Dienstleister;
+use App\Entity\LegacyWegAssignment;
 use App\Entity\Rechnung;
+use App\Entity\Weg;
 use App\Form\RechnungType;
 use App\Repository\DienstleisterRepository;
+use App\Repository\LegacyWegAssignmentRepository;
 use App\Repository\RechnungRepository;
 use App\Repository\ZahlungRepository;
+use App\Security\LegacyWegAccess;
+use App\Security\WegMembershipAccess;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -23,6 +31,7 @@ class RechnungController extends AbstractController
         Request $request,
         RechnungRepository $rechnungRepository,
         DienstleisterRepository $dienstleisterRepository,
+        LegacyWegAccess $wegAccess,
     ): Response {
         // Get filter parameters
         $selectedDienstleister = $request->query->get('dienstleister');
@@ -43,7 +52,13 @@ class RechnungController extends AbstractController
                 ->setParameter('ausstehend', (bool) $selectedAusstehend);
         }
 
-        $rechnungen = $queryBuilder->getQuery()->getResult();
+        $invoiceIds = $wegAccess->readableSourceIds(LegacyWegSource::Rechnung);
+        $rechnungen = [];
+        if ([] !== $invoiceIds) {
+            $rechnungen = $queryBuilder->andWhere('r.id IN (:allowedIds)')
+                ->setParameter('allowedIds', $invoiceIds)
+                ->getQuery()->getResult();
+        }
 
         return $this->render('rechnung/index.html.twig', [
             'rechnungen' => $rechnungen,
@@ -54,33 +69,41 @@ class RechnungController extends AbstractController
     }
 
     #[Route('/new', name: 'app_rechnung_new', methods: ['GET', 'POST'])]
-    public function new(Request $request, EntityManagerInterface $entityManager, ZahlungRepository $zahlungRepository): Response
+    public function new(Request $request, EntityManagerInterface $entityManager, ZahlungRepository $zahlungRepository, WegMembershipAccess $wegAccess, LegacyWegAccess $legacyAccess): Response
     {
         $rechnung = new Rechnung();
         $form = $this->createForm(RechnungType::class, $rechnung);
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            // Save the Rechnung first
-            $entityManager->persist($rechnung);
-            $entityManager->flush();
-
-            // Check if we need to link this Rechnung to a payment
+            $weg = $form->get('weg')->getData();
+            if (!$weg instanceof Weg) {
+                throw $this->createAccessDeniedException('WEG required');
+            }
+            $wegAccess->assertAllowed($weg, AccountingPermission::Write);
             $zahlungId = $request->request->get('zahlung_id');
+            $zahlung = null;
             if ($zahlungId) {
                 $zahlung = $zahlungRepository->find($zahlungId);
-                if ($zahlung) {
-                    // Link the payment to the newly created Rechnung
-                    $zahlung->setRechnung($rechnung);
-                    $entityManager->flush();
-
-                    $this->addFlash('success', 'Rechnung wurde erfolgreich erstellt und mit der Zahlung verknüpft.');
-                } else {
-                    $this->addFlash('warning', 'Rechnung wurde erstellt, aber die Zahlung konnte nicht gefunden werden.');
+                if (null === $zahlung) {
+                    throw $this->createNotFoundException('Payment not found');
                 }
-            } else {
-                $this->addFlash('success', 'Rechnung wurde erfolgreich erstellt.');
+                $paymentWeg = $legacyAccess->assertAllowed(LegacyWegSource::Zahlung, $zahlung->getId(), AccountingPermission::Write);
+                if ($paymentWeg->getId() !== $weg->getId()) {
+                    throw $this->createAccessDeniedException('Payment belongs to another WEG');
+                }
             }
+            $entityManager->wrapInTransaction(static function (EntityManagerInterface $manager) use ($rechnung, $weg, $zahlung): void {
+                $manager->persist($rechnung);
+                $manager->flush();
+                $rechnungId = $rechnung->getId();
+                if (null === $rechnungId) {
+                    throw new \LogicException('Invoice ID missing after persistence');
+                }
+                $manager->persist(new LegacyWegAssignment(LegacyWegSource::Rechnung, $rechnungId, $weg));
+                $zahlung?->setRechnung($rechnung);
+            });
+            $this->addFlash('success', 'Rechnung wurde erfolgreich erstellt.');
 
             return $this->redirectToRoute('app_rechnung_index', [], Response::HTTP_SEE_OTHER);
         }
@@ -98,8 +121,9 @@ class RechnungController extends AbstractController
     }
 
     #[Route('/{id}', name: 'app_rechnung_show', methods: ['GET'])]
-    public function show(Request $request, Rechnung $rechnung): Response
+    public function show(Request $request, Rechnung $rechnung, LegacyWegAccess $wegAccess): Response
     {
+        $wegAccess->assertAllowed(LegacyWegSource::Rechnung, $rechnung->getId(), AccountingPermission::Read);
         // Check if this is a modal request
         if ('XMLHttpRequest' === $request->headers->get('X-Requested-With') || $request->query->get('modal')) {
             return $this->render('rechnung/show.html.twig', [
@@ -112,9 +136,10 @@ class RechnungController extends AbstractController
     }
 
     #[Route('/{id}/edit', name: 'app_rechnung_edit', methods: ['GET', 'POST'])]
-    public function edit(Request $request, Rechnung $rechnung, EntityManagerInterface $entityManager): Response
+    public function edit(Request $request, Rechnung $rechnung, EntityManagerInterface $entityManager, LegacyWegAccess $wegAccess): Response
     {
-        $form = $this->createForm(RechnungType::class, $rechnung);
+        $weg = $wegAccess->assertAllowed(LegacyWegSource::Rechnung, $rechnung->getId(), AccountingPermission::Write);
+        $form = $this->createForm(RechnungType::class, $rechnung, ['assigned_weg' => $weg]);
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
@@ -138,9 +163,16 @@ class RechnungController extends AbstractController
     }
 
     #[Route('/{id}', name: 'app_rechnung_delete', methods: ['POST'])]
-    public function delete(Request $request, Rechnung $rechnung, EntityManagerInterface $entityManager): Response
+    public function delete(Request $request, Rechnung $rechnung, EntityManagerInterface $entityManager, LegacyWegAccess $wegAccess, LegacyWegAssignmentRepository $assignments): Response
     {
-        if ($this->isCsrfTokenValid('delete', $request->request->get('_token'))) {
+        $wegAccess->assertAllowed(LegacyWegSource::Rechnung, $rechnung->getId(), AccountingPermission::Write);
+        if (null !== $entityManager->getRepository(AccountingEntryInvoiceLink::class)->findOneBy(['invoice' => $rechnung])) {
+            $this->addFlash('error', 'Zu dieser Rechnung gibt es Buchungen. Bitte dort zuerst zurückweisen oder die Zahlung ändern.');
+        } elseif ($this->isCsrfTokenValid('delete', $request->request->get('_token'))) {
+            $assignment = $assignments->forSource(LegacyWegSource::Rechnung, $rechnung->getId());
+            if (null !== $assignment) {
+                $entityManager->remove($assignment);
+            }
             $entityManager->remove($rechnung);
             $entityManager->flush();
 
@@ -151,9 +183,10 @@ class RechnungController extends AbstractController
     }
 
     #[Route('/by-dienstleister/{id}', name: 'app_rechnung_by_dienstleister', methods: ['GET'])]
-    public function getByDienstleister(Dienstleister $dienstleister, RechnungRepository $rechnungRepository): Response
+    public function getByDienstleister(Dienstleister $dienstleister, RechnungRepository $rechnungRepository, LegacyWegAccess $wegAccess): Response
     {
-        $rechnungen = $rechnungRepository->findBy(['dienstleister' => $dienstleister], ['id' => 'DESC']);
+        $invoiceIds = $wegAccess->readableSourceIds(LegacyWegSource::Rechnung);
+        $rechnungen = [] === $invoiceIds ? [] : $rechnungRepository->findBy(['dienstleister' => $dienstleister, 'id' => $invoiceIds], ['id' => 'DESC']);
 
         // Format for JSON response
         $formattedRechnungen = [];

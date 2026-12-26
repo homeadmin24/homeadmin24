@@ -7,6 +7,7 @@ use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Validator\Constraints as Assert;
 
 #[ORM\Entity(repositoryClass: ZahlungRepository::class)]
+#[ORM\Index(name: 'IDX_ZAHLUNG_BANKKONTO_TYP', columns: ['bankkonto_typ'])]
 class Zahlung
 {
     #[ORM\Id]
@@ -59,7 +60,7 @@ class Zahlung
     #[ORM\Column(type: 'decimal', precision: 3, scale: 2, nullable: true)]
     private ?string $aiConfidence = null;
 
-    #[ORM\Column(type: 'text', nullable: true)]
+    #[ORM\Column(type: 'text', length: 65535, nullable: true)]
     private ?string $aiReasoning = null;
 
     #[ORM\Column(type: 'string', length: 50, options: ['default' => 'sonstiges'])]

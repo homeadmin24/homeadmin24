@@ -134,7 +134,7 @@
                 {% set previousYear = data.year %}
                 {% set nachzahlungenKey = 'nachzahlungen_' ~ previousYear %}
                 {% set nachzahlungen = attribute(data.wirtschaftsplan.planned_income, nachzahlungenKey)|default(0) %}
-                {% set yearlyVorschuesse = monthlyTotal * 12 %}
+                {% set yearlyVorschuesse = data.exact_totals.plan_yearly_advance ?? (monthlyTotal * 12) %}
                 {% set yearlyRuecklage = monthlyRuecklageWeg * 12 %}
                 <tr>
                     <td>Hausgeld-Vorschüsse (12 × {{ monthlyTotal|number_format(2, ',', '.') }} €)</td>
@@ -183,7 +183,7 @@
             {% set mea = (data.einheit.mea + 0) / 1000 %}
         {% endif %}
         {% set meaPercent = (mea * 100)|round %}
-        {% set monthlyOwnerShare = monthlyTotal * mea %}
+        {% set monthlyOwnerShare = data.exact_totals.plan_monthly_share ?? (monthlyTotal * mea) %}
         
         <table class="cost-table" style="width: 100%;">
             <thead>
@@ -196,7 +196,7 @@
             <tbody>
                 {% set monthlyRuecklageWeg = data.wirtschaftsplan.planned_income.monthly_ruecklage|default(0) %}
                 {% set ruecklagePerUnit = data.wirtschaftsplan.planned_income.ruecklage_per_unit|default({}) %}
-                {% set monthlyRuecklageUnit = attribute(ruecklagePerUnit, data.einheit.nummer)|default(monthlyRuecklageWeg * mea) %}
+                {% set monthlyRuecklageUnit = data.exact_totals.plan_monthly_reserve ?? (attribute(ruecklagePerUnit, data.einheit.nummer)|default(monthlyRuecklageWeg * mea)) %}
                 <tr>
                     <td>Monatlicher Vorschuss WEG gesamt:</td>
                     <td class="amount">{{ monthlyTotal|number_format(2, ',', '.') }} €</td>
@@ -212,7 +212,7 @@
                 <tr class="subtotal">
                     <td><strong>= Ihr NEUER monatlicher Vorschuss:</strong></td>
                     <td class="amount"></td>
-                    <td class="amount"><strong>{{ (monthlyOwnerShare + monthlyRuecklageUnit)|number_format(2, ',', '.') }} €</strong></td>
+                    <td class="amount"><strong>{{ (data.exact_totals.plan_monthly_sum ?? (monthlyOwnerShare + monthlyRuecklageUnit))|number_format(2, ',', '.') }} €</strong></td>
                 </tr>
             </tbody>
         </table>

@@ -1,6 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
+    static values = { csrfToken: String }
     static targets = [
         "resultsModal",
         "resultsContent",
@@ -16,6 +17,15 @@ export default class extends Controller {
         this.currentProvider = null;
         this.currentResults = null;
         this.currentDokumentId = null;
+        // The results replace the loading state, so keep a copy for the next check.
+        this.loadingMarkup = this.hasResultsContentTarget ? this.resultsContentTarget.innerHTML : '';
+    }
+
+    /** Messages may come from an AI or from document data and must never be parsed as HTML. */
+    escape(value) {
+        const element = document.createElement('div');
+        element.textContent = String(value ?? '');
+        return element.innerHTML;
     }
 
     async checkWithOllama(event) {
@@ -35,24 +45,20 @@ export default class extends Controller {
     async runQualityCheck(provider) {
         // Show modal with loading state
         this.showResults();
-        this.loadingStateTarget.classList.remove('hidden');
+        this.resultsContentTarget.innerHTML = this.loadingMarkup;
         this.resultsFooterTarget.style.display = 'none';
 
         try {
             const formData = new FormData();
             formData.append('provider', provider);
+            formData.append('_token', this.csrfTokenValue);
 
             const response = await fetch(`/dokument/${this.currentDokumentId}/quality-check`, {
                 method: 'POST',
                 body: formData
             });
 
-            // Log response for debugging
-            console.log('Response status:', response.status);
-            console.log('Response headers:', response.headers);
-
             const responseText = await response.text();
-            console.log('Response body:', responseText);
 
             if (!response.ok) {
                 // Try to parse JSON error
@@ -70,14 +76,11 @@ export default class extends Controller {
             const data = JSON.parse(responseText);
             this.currentResults = data;
 
-            // Hide loading, show results
-            this.loadingStateTarget.classList.add('hidden');
             this.displayResults(data, provider);
             this.resultsFooterTarget.style.display = 'flex';
 
         } catch (error) {
             console.error('Quality check failed:', error);
-            this.loadingStateTarget.classList.add('hidden');
             this.displayError(error.message);
         }
     }
@@ -108,7 +111,7 @@ export default class extends Controller {
                             ${this.getStatusText(data.status)}
                         </h4>
                         <p class="text-sm text-${color}-700 dark:text-${color}-300">
-                            Geprüft mit: ${provider === 'ollama' ? 'Ollama (lokal)' : 'Claude (Cloud)'}
+                            Ergebnis der regelbasierten Prüfungen. Erläuterung: ${provider === 'ollama' ? 'Ollama (lokal)' : 'Claude (Cloud)'}
                         </p>
                     </div>
                 </div>
@@ -130,7 +133,7 @@ export default class extends Controller {
                 <div class="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
                     <p class="text-sm text-blue-700 dark:text-blue-300">
                         <i class="fas fa-info-circle mr-2"></i>
-                        ${data.user_feedback_injected} frühere Benutzermeldungen wurden in die KI-Analyse einbezogen
+                        ${data.user_feedback_injected} frühere Benutzermeldungen wurden in die KI-Erläuterung einbezogen
                     </p>
                 </div>
             ` : ''}
@@ -175,11 +178,11 @@ export default class extends Controller {
                     <div class="flex items-start">
                         <i class="fas fa-${passed ? 'check-circle text-green-600' : icon + ' text-' + color + '-600'} dark:text-${passed ? 'green' : color}-400 mt-1 mr-3"></i>
                         <div class="flex-1">
-                            <h5 class="font-medium text-gray-900 dark:text-white mb-1">${check.category}</h5>
-                            <p class="text-sm text-gray-600 dark:text-gray-400">${check.message}</p>
+                            <h5 class="font-medium text-gray-900 dark:text-white mb-1">${this.escape(check.category)}</h5>
+                            <p class="text-sm text-gray-600 dark:text-gray-400">${this.escape(check.message)}</p>
                             ${check.details && Object.keys(check.details).length > 0 ? `
                                 <div class="mt-2 text-xs text-gray-500 dark:text-gray-500">
-                                    ${JSON.stringify(check.details)}
+                                    ${this.escape(JSON.stringify(check.details))}
                                 </div>
                             ` : ''}
                         </div>
@@ -195,12 +198,15 @@ export default class extends Controller {
         return `
             <div class="mb-6">
                 <h4 class="text-lg font-semibold text-gray-900 dark:text-white mb-3">
-                    <i class="fas fa-brain mr-2"></i>KI-Analyse
+                    <i class="fas fa-brain mr-2"></i>KI-Erläuterung
                 </h4>
+                <p class="text-sm text-gray-600 dark:text-gray-400 mb-3">
+                    Unverbindliche Hinweise. Sie ändern das Prüfergebnis nicht.
+                </p>
 
                 ${aiAnalysis.summary ? `
                     <div class="bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded-lg p-4 mb-4">
-                        <p class="text-sm text-purple-900 dark:text-purple-100">${aiAnalysis.summary}</p>
+                        <p class="text-sm text-purple-900 dark:text-purple-100">${this.escape(aiAnalysis.summary)}</p>
                         ${aiAnalysis.confidence ? `
                             <div class="mt-2 flex items-center">
                                 <span class="text-xs text-purple-700 dark:text-purple-300 mr-2">Konfidenz:</span>
@@ -216,31 +222,25 @@ export default class extends Controller {
                 ${aiAnalysis.issues_found && aiAnalysis.issues_found.length > 0 ? `
                     <div class="space-y-3">
                         ${aiAnalysis.issues_found.map(issue => {
-                            const severityColors = {
-                                'critical': 'red',
-                                'high': 'orange',
-                                'medium': 'yellow',
-                                'low': 'blue'
-                            };
-                            const color = severityColors[issue.severity] || 'yellow';
+                            const color = 'purple';
 
                             return `
                             <div class="bg-${color}-50 dark:bg-${color}-900/20 border border-${color}-200 dark:border-${color}-800 rounded-lg p-4">
                                 <div class="flex items-start mb-2">
-                                    <i class="fas fa-exclamation-triangle text-${color}-600 dark:text-${color}-400 mt-1 mr-2"></i>
+                                    <i class="fas fa-info-circle text-${color}-600 dark:text-${color}-400 mt-1 mr-2"></i>
                                     <div class="flex-1">
                                         <h6 class="font-medium text-${color}-900 dark:text-${color}-100 mb-1">
-                                            ${issue.issue || issue.category || 'Problem gefunden'}
+                                            ${this.escape(issue.issue || issue.category || 'Hinweis')}
                                         </h6>
                                         ${issue.details ? `
                                             <p class="text-sm text-${color}-800 dark:text-${color}-200 mb-2">
-                                                ${issue.details}
+                                                ${this.escape(issue.details)}
                                             </p>
                                         ` : ''}
                                         ${issue.recommendation ? `
                                             <div class="mt-2 pt-2 border-t border-${color}-200 dark:border-${color}-700">
                                                 <p class="text-xs text-${color}-700 dark:text-${color}-300">
-                                                    <i class="fas fa-lightbulb mr-1"></i><strong>Empfehlung:</strong> ${issue.recommendation}
+                                                    <i class="fas fa-lightbulb mr-1"></i><strong>Empfehlung:</strong> ${this.escape(issue.recommendation)}
                                                 </p>
                                             </div>
                                         ` : ''}
@@ -259,7 +259,7 @@ export default class extends Controller {
             <div class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-6 text-center">
                 <i class="fas fa-exclamation-circle text-red-600 dark:text-red-400 text-4xl mb-3"></i>
                 <h4 class="text-lg font-semibold text-red-900 dark:text-red-100 mb-2">Fehler bei der Qualitätsprüfung</h4>
-                <p class="text-sm text-red-700 dark:text-red-300">${message}</p>
+                <p class="text-sm text-red-700 dark:text-red-300">${this.escape(message)}</p>
             </div>
         `;
     }
@@ -288,6 +288,7 @@ export default class extends Controller {
     async submitRating(helpful) {
         try {
             const formData = new FormData();
+            formData.append('_token', this.csrfTokenValue);
             formData.append('ai_provider', this.currentProvider);
             formData.append('ai_result', JSON.stringify(this.currentResults));
             formData.append('type', 'rating');
@@ -331,6 +332,7 @@ export default class extends Controller {
 
         try {
             const formData = new FormData();
+            formData.append('_token', this.csrfTokenValue);
             formData.append('ai_provider', this.currentProvider);
             formData.append('ai_result', JSON.stringify(this.currentResults));
             formData.append('type', type);

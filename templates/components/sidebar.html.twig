@@ -97,13 +97,23 @@
                 </a>
             </li>
             <li>
-                <a href="{{ path('app_abrechnung_index') }}" class="flex items-center p-2 text-gray-900 rounded-lg dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 group {{ app.request.attributes.get('_route') starts with 'app_abrechnung' ? 'bg-gray-100 dark:bg-gray-700' : '' }}">
-                    <svg class="shrink-0 w-5 h-5 {{ app.request.attributes.get('_route') starts with 'app_abrechnung' ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-500 dark:text-gray-400' }} transition duration-75 group-hover:text-gray-900 dark:group-hover:text-white" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 20 20">
+                <a href="{{ path('app_abrechnung_index') }}" class="flex items-center p-2 text-gray-900 rounded-lg dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 group {{ app.request.attributes.get('_route') starts with 'app_abrechnung_' ? 'bg-gray-100 dark:bg-gray-700' : '' }}">
+                    <svg class="shrink-0 w-5 h-5 {{ app.request.attributes.get('_route') starts with 'app_abrechnung_' ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-500 dark:text-gray-400' }} transition duration-75 group-hover:text-gray-900 dark:group-hover:text-white" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 20 20">
                         <path fill-rule="evenodd" d="M6 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V7.414A2 2 0 0015.414 6L12 2.586A2 2 0 0010.586 2H6zm2 10a1 1 0 10-2 0v3a1 1 0 102 0v-3zm2-3a1 1 0 011 1v5a1 1 0 11-2 0v-5a1 1 0 011-1zm4-1a1 1 0 10-2 0v7a1 1 0 102 0V8z" clip-rule="evenodd"></path>
                     </svg>
                     <span class="flex-1 ms-3 whitespace-nowrap">Abrechnung</span>
                 </a>
             </li>
+            {% if is_granted('ROLE_ACCOUNTANT') %}
+            <li>
+                <a href="{{ path('app_abrechnungsperiode_index') }}" class="flex items-center p-2 text-gray-900 rounded-lg dark:text-white hover:bg-gray-100 dark:hover:bg-gray-700 group {{ app.request.attributes.get('_route') starts with 'app_abrechnungsperiode' ? 'bg-gray-100 dark:bg-gray-700' : '' }}">
+                    <svg class="shrink-0 w-5 h-5 {{ app.request.attributes.get('_route') starts with 'app_abrechnungsperiode' ? 'text-indigo-600 dark:text-indigo-400' : 'text-gray-500 dark:text-gray-400' }} transition duration-75 group-hover:text-gray-900 dark:group-hover:text-white" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 20 20">
+                        <path fill-rule="evenodd" d="M6 2a2 2 0 00-2 2v12a2 2 0 002 2h8a2 2 0 002-2V7.414A2 2 0 0015.414 6L12 2.586A2 2 0 0010.586 2H6zm2 10a1 1 0 10-2 0v3a1 1 0 102 0v-3zm2-3a1 1 0 011 1v5a1 1 0 11-2 0v-5a1 1 0 011-1zm4-1a1 1 0 10-2 0v7a1 1 0 102 0V8z" clip-rule="evenodd"></path>
+                    </svg>
+                    <span class="flex-1 ms-3 whitespace-nowrap">Perioden</span>
+                </a>
+            </li>
+            {% endif %}
         </ul>
         
         {% if app.user %}

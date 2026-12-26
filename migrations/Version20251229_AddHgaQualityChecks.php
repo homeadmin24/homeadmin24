@@ -10,7 +10,7 @@ use Doctrine\Migrations\AbstractMigration;
 /**
  * Add HGA quality check support
  * - Add hga_data JSON column to dokument table
- * - Create hga_quality_feedback table for user feedback and learning
+ * - Create hga_quality_feedback table for user feedback and learning.
  */
 final class Version20251229_AddHgaQualityChecks extends AbstractMigration
 {

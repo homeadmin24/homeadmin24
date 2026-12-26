@@ -481,6 +481,13 @@
 
             <!-- Query Input -->
             <div class="mb-6">
+                <label for="ai-query-weg" class="block mb-2 text-sm font-medium text-gray-900">WEG</label>
+                <select id="ai-query-weg" class="bg-white border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 mb-3" required>
+                    <option value="">WEG auswählen</option>
+                    {% for weg in wegs %}
+                    <option value="{{ weg.id }}">{{ weg.bezeichnung }}</option>
+                    {% endfor %}
+                </select>
                 <label for="ai-query-input" class="block mb-2 text-sm font-medium text-gray-900">Ihre Frage</label>
                 <input type="text" id="ai-query-input"
                        class="bg-white border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5 mb-3"
@@ -713,7 +720,9 @@ const csrfTokens = {
     umlageschluessel_edit: '{{ csrf_token('umlageschluessel_edit')|e('js') }}',
     kostenkonto_edit: '{{ csrf_token('kostenkonto_edit')|e('js') }}',
     user_new: '{{ csrf_token('user_new')|e('js') }}',
-    user_edit: '{{ csrf_token('user_edit')|e('js') }}'
+    user_edit: '{{ csrf_token('user_edit')|e('js') }}',
+    ai_query: '{{ csrf_token('ai_query')|e('js') }}',
+    ai_rate: '{{ csrf_token('ai_rate')|e('js') }}'
 };
 
 function appendCsrfToken(form, tokenId) {
@@ -1028,6 +1037,12 @@ function useExampleQuery(query) {
 async function submitAiQuery(provider = 'ollama') {
     const input = document.getElementById('ai-query-input');
     const query = input.value.trim();
+    const wegId = document.getElementById('ai-query-weg').value;
+
+    if (!wegId) {
+        showAiQueryError('Bitte wählen Sie zuerst eine WEG aus.');
+        return;
+    }
 
     if (!query) {
         showAiQueryError('Bitte geben Sie eine Frage ein.');
@@ -1062,8 +1077,9 @@ async function submitAiQuery(provider = 'ollama') {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfTokens.ai_query,
             },
-            body: JSON.stringify({ query }),
+            body: JSON.stringify({ query, weg_id: Number(wegId) }),
         });
 
         const data = await response.json();
@@ -1212,8 +1228,9 @@ async function rateResponse(responseId, rating) {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfTokens.ai_rate,
             },
-            body: JSON.stringify({ rating }),
+            body: JSON.stringify({ rating, weg_id: Number(document.getElementById('ai-query-weg').value) }),
         });
 
         const data = await response.json();

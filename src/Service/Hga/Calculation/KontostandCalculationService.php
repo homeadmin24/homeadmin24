@@ -67,7 +67,7 @@ class KontostandCalculationService
 
         return $periodeEndDateInterface instanceof \DateTime
             ? $periodeEndDateInterface
-            : new \DateTime($periodeEndDateInterface?->format('Y-m-d') ?? $year . '-12-30');
+            : new \DateTime($periodeEndDateInterface?->format('Y-m-d') ?? $year . '-12-31');
     }
 
     /**

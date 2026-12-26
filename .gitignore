@@ -60,3 +60,13 @@ var/
 .env.droplet
 .droplet/how-to.md
 *.local
+
+# Private comparison inputs, bank exports and database copies
+/homeadmin24-local/
+/evaluation/
+/backups/
+*.private.*
+*.dump
+*.sql.gz
+/database-*.sql
+*-[Uu]msatz*.[Cc][Ss][Vv]

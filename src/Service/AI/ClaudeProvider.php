@@ -31,9 +31,13 @@ class ClaudeProvider implements AIProviderInterface
         private readonly LoggerInterface $logger,
         private readonly string $apiKey = '',
         private readonly bool $enabled = false,
+        private readonly bool $globallyEnabled = true,
     ) {
     }
 
+    /**
+     * @param array<array-key, mixed> $context
+     */
     public function answerQuery(string $query, array $context): string
     {
         if (!$this->isAvailable()) {
@@ -79,12 +83,7 @@ class ClaudeProvider implements AIProviderInterface
      *
      * @param string $prompt The analysis prompt with complete HGA context
      *
-     * @return array{
-     *   overall_assessment: string,
-     *   confidence: float,
-     *   issues_found: array,
-     *   summary: string
-     * }
+     * @return array<array-key, mixed> unvalidated provider payload; explanation only, never a check result
      */
     public function analyzeHgaQuality(string $prompt): array
     {
@@ -104,7 +103,7 @@ class ClaudeProvider implements AIProviderInterface
 
     public function isAvailable(): bool
     {
-        return $this->enabled && !empty($this->apiKey);
+        return $this->globallyEnabled && $this->enabled && !empty($this->apiKey);
     }
 
     public function getEstimatedCost(): float
@@ -155,29 +154,20 @@ class ClaudeProvider implements AIProviderInterface
 
             return $answer;
         } catch (\Exception $e) {
-            // Try to get more details from the API response
-            $errorDetails = $e->getMessage();
             $userMessage = 'Claude API request failed';
 
             if (method_exists($e, 'getResponse')) {
                 try {
-                    $responseBody = $e->getResponse()->getContent(false);
-                    $errorData = json_decode($responseBody, true);
+                    $errorData = json_decode($e->getResponse()->getContent(false), true);
 
                     if (isset($errorData['error']['message'])) {
                         $apiError = $errorData['error']['message'];
-                        $errorDetails .= ' | API Error: ' . $apiError;
-
                         // Provide helpful user messages for common errors
                         if (str_contains($apiError, 'credit balance')) {
                             $userMessage = 'Claude API: Insufficient credits. Please add credits at https://console.anthropic.com/settings/plans';
                         } elseif (str_contains($apiError, 'invalid api key')) {
                             $userMessage = 'Claude API: Invalid API key. Please check ANTHROPIC_API_KEY in .env.local';
-                        } else {
-                            $userMessage = 'Claude API: ' . $apiError;
                         }
-                    } else {
-                        $errorDetails .= ' | Response: ' . $responseBody;
                     }
                 } catch (\Exception $ex) {
                     // Couldn't parse response body
@@ -185,17 +175,20 @@ class ClaudeProvider implements AIProviderInterface
             }
 
             $this->logger->error('Claude request failed', [
-                'error' => $errorDetails,
-                'api_key_length' => mb_strlen($this->apiKey),
+                'exception_class' => $e::class,
                 'model' => self::MODEL,
             ]);
 
-            throw new \RuntimeException($userMessage, 0, $e);
+            // Avoid chaining provider exceptions that may carry response bodies
+            // or document fragments into application-level error handlers.
+            throw new \RuntimeException($userMessage);
         }
     }
 
     /**
      * Extract JSON from Claude response.
+     *
+     * @return array<array-key, mixed> legacy decoded payload; field validation is not performed here
      */
     private function extractJson(string $response): array
     {
@@ -216,11 +209,11 @@ class ClaudeProvider implements AIProviderInterface
             }
 
             $this->logger->error('Could not extract JSON from Claude response', [
-                'response' => mb_substr($response, 0, 500),
-                'error' => $e->getMessage(),
+                'response_length' => mb_strlen($response),
+                'exception_class' => $e::class,
             ]);
 
-            throw new \RuntimeException('Could not extract JSON from Claude response: ' . $e->getMessage());
+            throw new \RuntimeException('Could not extract JSON from Claude response.');
         }
     }
 
@@ -271,6 +264,8 @@ PROMPT;
 
     /**
      * Build prompt for Claude with financial data context.
+     *
+     * @param array<array-key, mixed> $context
      */
     private function buildQueryPrompt(string $query, array $context): string
     {
@@ -331,6 +326,8 @@ PROMPT;
 
     /**
      * Calculate actual cost based on token usage.
+     *
+     * @param array{input_tokens?: int, output_tokens?: int} $usage
      */
     private function calculateCost(array $usage): float
     {

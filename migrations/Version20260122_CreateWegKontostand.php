@@ -8,7 +8,7 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Create weg_kontostand table for tracking bank balances per WEG
+ * Create weg_kontostand table for tracking bank balances per WEG.
  */
 final class Version20260122_CreateWegKontostand extends AbstractMigration
 {

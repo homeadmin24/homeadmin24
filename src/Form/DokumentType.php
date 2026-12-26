@@ -2,23 +2,52 @@
 
 namespace App\Form;
 
+use App\Accounting\Value\AccountingPermission;
+use App\Accounting\Value\LegacyWegSource;
 use App\Entity\Dienstleister;
 use App\Entity\Dokument;
 use App\Entity\Rechnung;
+use App\Entity\Weg;
+use App\Repository\RechnungRepository;
+use App\Repository\WegRepository;
+use App\Security\LegacyWegAccess;
+use App\Security\WegMembershipAccess;
 use Symfony\Bridge\Doctrine\Form\Type\EntityType;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\FileType;
 use Symfony\Component\Form\Extension\Core\Type\TextareaType;
 use Symfony\Component\Form\FormBuilderInterface;
+use Symfony\Component\Form\FormError;
+use Symfony\Component\Form\FormEvent;
+use Symfony\Component\Form\FormEvents;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\File;
 
 class DokumentType extends AbstractType
 {
+    public function __construct(
+        private WegRepository $wegs,
+        private RechnungRepository $rechnungen,
+        private WegMembershipAccess $membershipAccess,
+        private LegacyWegAccess $legacyAccess,
+    ) {
+    }
+
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        $wegIds = $this->membershipAccess->readableWegIds();
+        $invoiceIds = $this->legacyAccess->readableSourceIds(LegacyWegSource::Rechnung);
         $builder
+            ->add('weg', EntityType::class, [
+                'class' => Weg::class,
+                'choices' => [] === $wegIds ? [] : $this->wegs->findBy(['id' => $wegIds]),
+                'choice_label' => 'bezeichnung',
+                'label' => 'WEG',
+                'placeholder' => 'WEG auswählen',
+                'required' => true,
+                'disabled' => $options['edit_mode'],
+            ])
             ->add('kategorie', ChoiceType::class, [
                 'label' => 'Kategorie',
                 'choices' => [
@@ -44,6 +73,7 @@ class DokumentType extends AbstractType
             ])
             ->add('rechnung', EntityType::class, [
                 'class' => Rechnung::class,
+                'choices' => [] === $invoiceIds ? [] : $this->rechnungen->findBy(['id' => $invoiceIds]),
                 'choice_label' => static function (Rechnung $rechnung): string {
                     return \sprintf('#%d - %s (%s)',
                         $rechnung->getId(),
@@ -97,6 +127,20 @@ class DokumentType extends AbstractType
                 ],
             ]);
         }
+        $builder->addEventListener(FormEvents::POST_SUBMIT, function (FormEvent $event): void {
+            $document = $event->getData();
+            if (!$document instanceof Dokument || null === $document->getWeg() || null === $document->getRechnung()) {
+                return;
+            }
+            try {
+                $invoiceWeg = $this->legacyAccess->assertAllowed(LegacyWegSource::Rechnung, $document->getRechnung()->getId(), AccountingPermission::Read);
+                if ($invoiceWeg->getId() !== $document->getWeg()->getId()) {
+                    $event->getForm()->addError(new FormError('Rechnung gehört zu einer anderen WEG.'));
+                }
+            } catch (\Symfony\Component\Security\Core\Exception\AccessDeniedException) {
+                $event->getForm()->addError(new FormError('Rechnung ist nicht für diese WEG freigegeben.'));
+            }
+        });
     }
 
     public function configureOptions(OptionsResolver $resolver): void

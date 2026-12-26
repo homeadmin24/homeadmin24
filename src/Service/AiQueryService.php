@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Service;
 
 use App\Entity\AiQueryResponse;
+use App\Entity\Weg;
 use App\Repository\AiQueryResponseRepository;
 use App\Repository\KostenkontoRepository;
 use App\Repository\WegEinheitRepository;
@@ -24,6 +25,10 @@ use Psr\Log\LoggerInterface;
  * - "Welche Kostenpositionen sind 2024 am stärksten gestiegen?"
  *
  * @see docs/technical/ai_integration_plan.md
+ *
+ * @phpstan-type QueryAnswer array{success: true, query: string, answer: string, provider: string, response_time: float, cost: float, response_id: int|null}|array{success: false, query: string, error: string}
+ * @phpstan-type CostCategory array{kostenkonto: mixed, name: mixed, total: float, count: int}
+ * @phpstan-type YearCosts array{year: int, grand_total: float, categories: list<CostCategory>}
  */
 class AiQueryService
 {
@@ -41,30 +46,36 @@ class AiQueryService
 
     /**
      * Answer query using Ollama (local, DSGVO-compliant).
+     *
+     * @return QueryAnswer
      */
-    public function answerWithOllama(string $query): array
+    public function answerWithOllama(string $query, Weg $weg): array
     {
-        return $this->answerWithProvider($query, $this->ollamaProvider);
+        return $this->answerWithProvider($query, $this->ollamaProvider, $weg);
     }
 
     /**
      * Answer query using Claude (cloud API, dev-only).
+     *
+     * @return QueryAnswer
      */
-    public function answerWithClaude(string $query): array
+    public function answerWithClaude(string $query, Weg $weg): array
     {
-        return $this->answerWithProvider($query, $this->claudeProvider);
+        return $this->answerWithProvider($query, $this->claudeProvider, $weg);
     }
 
     /**
      * Compare answers from both providers side-by-side.
+     *
+     * @return array{query: string, context_size: int, providers: array<string, array{available: bool, error?: string, answer?: string, response_time?: float, cost?: float, response_id?: int|null}>}
      */
-    public function compareProviders(string $query): array
+    public function compareProviders(string $query, Weg $weg): array
     {
-        $context = $this->buildQueryContext($query);
+        $context = $this->buildQueryContext($query, $weg);
 
         $results = [
             'query' => $query,
-            'context_size' => \count($context),
+            'context_size' => \count(self::storedContext($context)),
             'providers' => [],
         ];
 
@@ -80,16 +91,21 @@ class AiQueryService
 
             try {
                 $startTime = microtime(true);
-                $answer = $provider->answerQuery($query, $context);
+                $providerContext = $context;
+                if (!$provider instanceof OllamaProvider) {
+                    unset($providerContext['_weg_id']);
+                }
+                $answer = $provider->answerQuery($query, $providerContext);
                 $responseTime = microtime(true) - $startTime;
 
                 $storedResponse = $this->storeResponse(
                     $query,
-                    $context,
+                    self::storedContext($context),
                     $provider->getProviderName(),
                     $answer,
                     $responseTime,
-                    $provider->getEstimatedCost()
+                    $provider->getEstimatedCost(),
+                    $weg,
                 );
 
                 $results['providers'][$provider->getProviderName()] = [
@@ -99,10 +115,10 @@ class AiQueryService
                     'cost' => $provider->getEstimatedCost(),
                     'response_id' => $storedResponse->getId(),
                 ];
-            } catch (\Exception $e) {
+            } catch (\Exception) {
                 $results['providers'][$provider->getProviderName()] = [
                     'available' => true,
-                    'error' => $e->getMessage(),
+                    'error' => 'Provider request failed',
                 ];
             }
         }
@@ -113,9 +129,9 @@ class AiQueryService
     /**
      * Rate a response (for learning).
      */
-    public function rateResponse(int $responseId, string $rating): bool
+    public function rateResponse(int $responseId, string $rating, Weg $weg): bool
     {
-        $response = $this->responseRepository->find($responseId);
+        $response = $this->responseRepository->findForWeg($responseId, $weg);
 
         if (!$response) {
             return false;
@@ -130,20 +146,24 @@ class AiQueryService
     /**
      * Legacy method - defaults to Ollama.
      *
-     * @deprecated Use answerWithOllama() or answerWithClaude()
+     * @deprecated use answerWithOllama() or answerWithClaude() with an explicit WEG
+     *
+     * @return QueryAnswer
      */
-    public function answerQuery(string $query): array
+    public function answerQuery(string $query, Weg $weg): array
     {
-        return $this->answerWithOllama($query);
+        return $this->answerWithOllama($query, $weg);
     }
 
     /**
      * Answer with a specific provider.
+     *
+     * @return QueryAnswer
      */
-    private function answerWithProvider(string $query, AIProviderInterface $provider): array
+    private function answerWithProvider(string $query, AIProviderInterface $provider, Weg $weg): array
     {
         $this->logger->info('Processing AI query', [
-            'query' => $query,
+            'query_length' => mb_strlen($query),
             'provider' => $provider->getProviderName(),
         ]);
 
@@ -156,30 +176,29 @@ class AiQueryService
         }
 
         try {
-            $context = $this->buildQueryContext($query);
+            $context = $this->buildQueryContext($query, $weg);
 
             $this->logger->debug('AI query context', [
-                'context_keys' => array_keys($context),
-                'context_sample' => [
-                    'type' => $context['type'] ?? null,
-                    'year' => $context['year'] ?? null,
-                    'payment_count' => $context['payments']['count'] ?? null,
-                    'payment_total' => $context['payments']['total'] ?? null,
-                ],
+                'context_keys' => array_keys(self::storedContext($context)),
             ]);
 
             $startTime = microtime(true);
-            $answer = $provider->answerQuery($query, $context);
+            $providerContext = $context;
+            if (!$provider instanceof OllamaProvider) {
+                unset($providerContext['_weg_id']);
+            }
+            $answer = $provider->answerQuery($query, $providerContext);
             $responseTime = microtime(true) - $startTime;
 
             // Store response for learning
             $storedResponse = $this->storeResponse(
                 $query,
-                $context,
+                self::storedContext($context),
                 $provider->getProviderName(),
                 $answer,
                 $responseTime,
-                $provider->getEstimatedCost()
+                $provider->getEstimatedCost(),
+                $weg,
             );
 
             $this->logger->info('AI query answered successfully', [
@@ -199,21 +218,32 @@ class AiQueryService
             ];
         } catch (\Exception $e) {
             $this->logger->error('AI query failed', [
-                'query' => $query,
                 'provider' => $provider->getProviderName(),
-                'error' => $e->getMessage(),
+                'exception_class' => $e::class,
             ]);
 
             return [
                 'success' => false,
                 'query' => $query,
-                'error' => $e->getMessage(),
+                'error' => 'AI query failed',
             ];
         }
     }
 
+    /** @param array<array-key, mixed> $context
+     * @return array<array-key, mixed>
+     */
+    private static function storedContext(array $context): array
+    {
+        unset($context['_weg_id']);
+
+        return $context;
+    }
+
     /**
      * Store AI response for learning.
+     *
+     * @param array<array-key, mixed> $context
      */
     private function storeResponse(
         string $query,
@@ -222,6 +252,7 @@ class AiQueryService
         string $response,
         float $responseTime,
         float $cost,
+        Weg $weg,
     ): AiQueryResponse {
         $aiResponse = new AiQueryResponse();
         $aiResponse->setQuery($query);
@@ -230,6 +261,7 @@ class AiQueryService
         $aiResponse->setResponse($response);
         $aiResponse->setResponseTime($responseTime);
         $aiResponse->setCost($cost);
+        $aiResponse->setWeg($weg);
 
         $this->entityManager->persist($aiResponse);
         $this->entityManager->flush();
@@ -239,11 +271,16 @@ class AiQueryService
 
     /**
      * Build context data for the query based on intelligent analysis.
+     *
+     * @return array<string, mixed> legacy heterogeneous context scoped to the selected WEG
      */
-    private function buildQueryContext(string $query): array
+    private function buildQueryContext(string $query, Weg $weg): array
     {
+        if (null === $weg->getId()) {
+            throw new \InvalidArgumentException('Persisted WEG required for financial query');
+        }
         $query = mb_strtolower($query);
-        $context = [];
+        $context = ['_weg_id' => $weg->getId()];
 
         // Detect year mentioned in query
         $year = $this->extractYear($query);
@@ -259,16 +296,16 @@ class AiQueryService
             $kostenkontoNummern = $this->findMentionedKostenkonto($query);
             if ($kostenkontoNummern) {
                 // Get payments for all matching Kostenkonto numbers
-                $context['payments'] = $this->getPaymentsByKostenkontoNummern($kostenkontoNummern, $year);
+                $context['payments'] = $this->getPaymentsByKostenkontoNummern($kostenkontoNummern, $year, $weg);
                 $context['kostenkonto_numbers'] = $kostenkontoNummern;
             } else {
                 // General cost overview
-                $context['all_costs'] = $this->getAllCostsByYear($year);
+                $context['all_costs'] = $this->getAllCostsByYear($year, $weg);
             }
 
             // Add previous year for comparison if available
             if ($year) {
-                $context['previous_year_costs'] = $this->getAllCostsByYear($year - 1);
+                $context['previous_year_costs'] = $this->getAllCostsByYear($year - 1, $weg);
             }
         }
 
@@ -280,14 +317,10 @@ class AiQueryService
             // Try to extract owner name
             $ownerName = $this->extractOwnerName($query);
             if ($ownerName) {
-                $einheit = $this->findEinheitByOwnerName($ownerName);
+                $einheit = $this->findEinheitByOwnerName($ownerName, $weg);
                 if ($einheit) {
-                    $context['einheit'] = [
-                        'nummer' => $einheit->getEinheitsnummer(),
-                        'eigentuemer' => $einheit->getMiteigentuemer(),
-                        'mea' => $einheit->getMea(),
-                    ];
-                    $context['payments'] = $this->getOwnerPayments($einheit->getId(), $year);
+                    $context['einheit'] = $this->buildUnitContext($einheit);
+                    $context['payments'] = $this->getOwnerPayments($einheit->getId(), $year, $weg);
                     $context['expected_payments'] = $this->calculateExpectedPayments($einheit, $year);
                 }
             }
@@ -297,9 +330,9 @@ class AiQueryService
         if ($this->isAboutCostIncreases($query)) {
             $context['type'] = 'cost_increase_query';
             $context['year'] = $year;
-            $context['current_year_costs'] = $this->getAllCostsByYear($year);
-            $context['previous_year_costs'] = $this->getAllCostsByYear($year - 1);
-            $context['cost_comparison'] = $this->calculateCostComparison($year, $year - 1);
+            $context['current_year_costs'] = $this->getAllCostsByYear($year, $weg);
+            $context['previous_year_costs'] = $this->getAllCostsByYear($year - 1, $weg);
+            $context['cost_comparison'] = $this->calculateCostComparison($year, $year - 1, $weg);
         }
 
         // 4. General statistics
@@ -309,7 +342,17 @@ class AiQueryService
         return $context;
     }
 
-    private function extractYear(string $query): ?int
+    /** @return array{nummer: ?string, eigentuemer: ?string, mea: ?string} */
+    private function buildUnitContext(\App\Entity\WegEinheit $einheit): array
+    {
+        return [
+            'nummer' => $einheit->getNummer(),
+            'eigentuemer' => $einheit->getMiteigentuemer(),
+            'mea' => $einheit->getMiteigentumsanteile(),
+        ];
+    }
+
+    private function extractYear(string $query): int
     {
         // Look for 4-digit year
         if (preg_match('/\b(202[0-9])\b/', $query, $matches)) {
@@ -359,6 +402,7 @@ class AiQueryService
         return false;
     }
 
+    /** @return non-empty-list<string|null>|null */
     private function findMentionedKostenkonto(string $query): ?array
     {
         // Search keywords - flexible patterns that work with any Kostenkonto configuration
@@ -421,10 +465,10 @@ class AiQueryService
         return null;
     }
 
-    private function findEinheitByOwnerName(string $name): ?\App\Entity\WegEinheit
+    private function findEinheitByOwnerName(string $name, Weg $weg): ?\App\Entity\WegEinheit
     {
         // Search for owner by name (fuzzy match)
-        $allEinheiten = $this->wegEinheitRepository->findAll();
+        $allEinheiten = $this->wegEinheitRepository->findBy(['weg' => $weg]);
 
         foreach ($allEinheiten as $einheit) {
             $miteigentuemer = mb_strtolower($einheit->getMiteigentuemer());
@@ -436,11 +480,16 @@ class AiQueryService
         return null;
     }
 
-    private function getPaymentsByKostenkontoNummern(array $nummern, ?int $year): array
+    /**
+     * @param list<string|null> $nummern
+     *
+     * @return array{total: float, count: int, by_category: array<array-key, array{name: string|null, total: float, count: int}>, payments: list<array{date: string|null, bezeichnung: string|null, partner: string|null, betrag: string|null, kostenkonto: string}>}
+     */
+    private function getPaymentsByKostenkontoNummern(array $nummern, ?int $year, Weg $weg): array
     {
-        $qb = $this->zahlungRepository->createQueryBuilder('z');
+        $qb = $this->zahlungRepository->createWegScopedQueryBuilder($weg);
         $qb->leftJoin('z.kostenkonto', 'k')
-            ->where('k.nummer IN (:nummern)')
+            ->andWhere('k.nummer IN (:nummern)')
             ->setParameter('nummern', $nummern);
 
         if ($year) {
@@ -461,7 +510,7 @@ class AiQueryService
 
         foreach ($payments as $payment) {
             $betrag = $payment->getBetrag();
-            $total += abs($betrag); // Ausgaben sind negativ, wir wollen den absoluten Wert
+            $total += abs((float) $betrag); // Ausgaben sind negativ, wir wollen den absoluten Wert
 
             $kostenkonto = $payment->getKostenkonto();
             $kontoNummer = $kostenkonto ? $kostenkonto->getNummer() : 'Unbekannt';
@@ -475,7 +524,7 @@ class AiQueryService
                 ];
             }
 
-            $categoryTotals[$kontoNummer]['total'] += abs($betrag);
+            $categoryTotals[$kontoNummer]['total'] += abs((float) $betrag);
             ++$categoryTotals[$kontoNummer]['count'];
 
             $result[] = [
@@ -495,47 +544,8 @@ class AiQueryService
         ];
     }
 
-    private function getPaymentsByKostenkonto(int $kostenkontoId, ?int $year): array
-    {
-        $qb = $this->zahlungRepository->createQueryBuilder('z');
-        $qb->where('z.kostenkonto = :kostenkonto')
-            ->setParameter('kostenkonto', $kostenkontoId);
-
-        if ($year) {
-            $startDate = new \DateTime($year . '-01-01');
-            $endDate = new \DateTime($year . '-12-31 23:59:59');
-            $qb->andWhere('z.datum BETWEEN :startDate AND :endDate')
-                ->setParameter('startDate', $startDate)
-                ->setParameter('endDate', $endDate);
-        }
-
-        $qb->orderBy('z.datum', 'ASC');
-
-        $payments = $qb->getQuery()->getResult();
-
-        $result = [];
-        $total = 0.0;
-
-        foreach ($payments as $payment) {
-            $betrag = $payment->getBetrag();
-            $total += $betrag;
-
-            $result[] = [
-                'date' => $payment->getDatum()?->format('Y-m-d'),
-                'bezeichnung' => $payment->getBezeichnung(),
-                'partner' => $payment->getBuchungspartner(),
-                'betrag' => $betrag,
-            ];
-        }
-
-        return [
-            'total' => $total,
-            'count' => \count($result),
-            'payments' => $result,
-        ];
-    }
-
-    private function getAllCostsByYear(?int $year): array
+    /** @return YearCosts|array{} */
+    private function getAllCostsByYear(?int $year, Weg $weg): array
     {
         if (!$year) {
             return [];
@@ -544,10 +554,10 @@ class AiQueryService
         $startDate = new \DateTime($year . '-01-01');
         $endDate = new \DateTime($year . '-12-31 23:59:59');
 
-        $qb = $this->zahlungRepository->createQueryBuilder('z');
+        $qb = $this->zahlungRepository->createWegScopedQueryBuilder($weg);
         $qb->select('k.nummer as kostenkonto_nummer, k.bezeichnung as kostenkonto_name, SUM(z.betrag) as total, COUNT(z.id) as count')
             ->leftJoin('z.kostenkonto', 'k')
-            ->where('z.datum BETWEEN :startDate AND :endDate')
+            ->andWhere('z.datum BETWEEN :startDate AND :endDate')
             ->andWhere('z.betrag < 0') // Only expenses (negative amounts)
             ->andWhere('k.nummer IS NOT NULL')
             ->setParameter('startDate', $startDate)
@@ -579,10 +589,13 @@ class AiQueryService
         ];
     }
 
-    private function getOwnerPayments(int $einheitId, ?int $year): array
+    /**
+     * @return array{total: float, count: int, payments: list<array{date: string|null, bezeichnung: string|null, betrag: string|null}>}
+     */
+    private function getOwnerPayments(int $einheitId, ?int $year, Weg $weg): array
     {
-        $qb = $this->zahlungRepository->createQueryBuilder('z');
-        $qb->where('z.eigentuemer = :einheit')
+        $qb = $this->zahlungRepository->createWegScopedQueryBuilder($weg);
+        $qb->andWhere('z.eigentuemer = :einheit')
             ->setParameter('einheit', $einheitId);
 
         if ($year) {
@@ -618,6 +631,7 @@ class AiQueryService
         ];
     }
 
+    /** @return array{monthly_amount: float, months: int, total_expected: float} */
     private function calculateExpectedPayments(\App\Entity\WegEinheit $einheit, ?int $year): array
     {
         // This is a simplified calculation
@@ -632,10 +646,13 @@ class AiQueryService
         ];
     }
 
-    private function calculateCostComparison(int $year1, int $year2): array
+    /**
+     * @return list<array{kostenkonto: mixed, name: mixed, year1: int, year1_total: float, year2: int, year2_total: float, difference: float, percentage_change: float|int}>
+     */
+    private function calculateCostComparison(int $year1, int $year2, Weg $weg): array
     {
-        $costs1 = $this->getAllCostsByYear($year1);
-        $costs2 = $this->getAllCostsByYear($year2);
+        $costs1 = $this->getAllCostsByYear($year1, $weg);
+        $costs2 = $this->getAllCostsByYear($year2, $weg);
 
         $comparison = [];
 
@@ -675,6 +692,7 @@ class AiQueryService
         return $comparison;
     }
 
+    /** @return list<array{nummer: string|null, bezeichnung: string|null}> */
     private function getActiveKostenkonten(): array
     {
         $konten = $this->kostenkontoRepository->findBy(['isActive' => true], ['nummer' => 'ASC']);

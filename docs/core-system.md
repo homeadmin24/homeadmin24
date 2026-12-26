@@ -219,20 +219,19 @@ INSERT INTO zahlung_pattern VALUES
    ↓ Not found
 2. Apply pattern matching (sorted by priority)
    ↓ Low confidence (<0.7)
-3. AI analysis (if enabled)
-   ↓ Still uncertain
-4. Flag for manual review
+3. AI suggestion (if enabled), never written without confirmation
+   ↓
+4. Manual review
 ```
 
 ### Admin Interface
 
-**Route:** `/zahlung/{id}/kategorisieren`
+**Route:** `/zahlung/` (list; decisions via `POST /zahlung/kostenkonto-vorschlag/{id}/bestaetigen` or `/verwerfen`)
 
 **Features:**
 - View suggested category with confidence score
 - Accept/reject suggestion
 - Manual category selection
-- Historical patterns display
 - Similar payments reference
 
 ---

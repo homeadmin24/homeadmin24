@@ -19,12 +19,13 @@ class DocIntelProvider implements DocIntelInterface
         private readonly LoggerInterface $logger,
         private readonly string $baseUrl = 'http://document-understanding:8000',
         private readonly bool $enabled = false,
+        private readonly bool $globallyEnabled = true,
     ) {
     }
 
     public function isAvailable(): bool
     {
-        return $this->enabled && '' !== $this->baseUrl;
+        return $this->globallyEnabled && $this->enabled && '' !== $this->baseUrl;
     }
 
     public function extractInvoiceDataFromImages(array $imagePaths, ?string $hintText = null, bool $debug = false): array
@@ -67,16 +68,16 @@ class DocIntelProvider implements DocIntelInterface
             $data = $response->toArray(false);
         } catch (\Exception $e) {
             $this->logger->error('DocIntelProvider request failed', [
-                'error' => $e->getMessage(),
-                'base_url' => $this->baseUrl,
+                'exception_class' => $e::class,
             ]);
 
-            throw new \RuntimeException('DocIntel request failed', 0, $e);
+            // The transport exception can include response bodies or document data.
+            throw new \RuntimeException('DocIntel request failed');
         }
 
         if (!isset($data['fields']) || !\is_array($data['fields'])) {
             $this->logger->warning('DocIntelProvider: unexpected response', [
-                'response' => $data,
+                'response_type' => get_debug_type($data),
             ]);
 
             throw new \RuntimeException('DocIntel returned an invalid response');

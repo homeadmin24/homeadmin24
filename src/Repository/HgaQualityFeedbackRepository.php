@@ -3,6 +3,7 @@
 namespace App\Repository;
 
 use App\Entity\HgaQualityFeedback;
+use App\Entity\Weg;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -27,6 +28,21 @@ class HgaQualityFeedbackRepository extends ServiceEntityRepository
     {
         return $this->createQueryBuilder('f')
             ->where('f.userFeedbackType IN (:types)')
+            ->setParameter('types', ['false_negative', 'new_check'])
+            ->orderBy('f.createdAt', 'DESC')
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /** @return HgaQualityFeedback[] */
+    public function getRecentIssuesForWeg(Weg $weg, int $limit = 10): array
+    {
+        return $this->createQueryBuilder('f')
+            ->innerJoin('f.dokument', 'd')
+            ->where('d.weg = :weg')
+            ->andWhere('f.userFeedbackType IN (:types)')
+            ->setParameter('weg', $weg)
             ->setParameter('types', ['false_negative', 'new_check'])
             ->orderBy('f.createdAt', 'DESC')
             ->setMaxResults($limit)

@@ -2,7 +2,10 @@
 
 namespace App\Repository;
 
+use App\Accounting\Value\LegacyWegSource;
+use App\Entity\LegacyWegAssignment;
 use App\Entity\Rechnung;
+use App\Entity\Zahlung;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -39,13 +42,17 @@ class RechnungRepository extends ServiceEntityRepository
             ->addSelect('MAX(d.abrechnungsJahr) AS docYear')
             ->addSelect('MAX(d.uploadDatum) AS docUpload')
             ->addSelect('MAX(z.datum) AS paymentDate')
-            ->leftJoin('r.dokumente', 'd')
-            ->leftJoin(\App\Entity\Zahlung::class, 'z', 'WITH', 'z.rechnung = r')
-            ->leftJoin('z.eigentuemer', 'e')
-            ->leftJoin('e.weg', 'w')
-            ->where('(d.weg = :wegId OR w.id = :wegId)')
+            ->innerJoin(LegacyWegAssignment::class, 'tenant', 'WITH', 'tenant.sourceId = r.id AND tenant.sourceType = :invoiceSource')
+            ->leftJoin('r.dokumente', 'd', 'WITH', 'd.weg = :wegId')
+            ->leftJoin(Zahlung::class, 'z', 'WITH', 'z.rechnung = r AND z.id IN (SELECT paymentTenant.sourceId FROM ' . LegacyWegAssignment::class . ' paymentTenant WHERE paymentTenant.sourceType = :paymentSource AND paymentTenant.weg = :wegId)')
+            ->leftJoin('z.eigentuemer', 'unit')
+            ->leftJoin('unit.weg', 'ownerWeg')
+            ->where('tenant.weg = :wegId')
+            ->andWhere('(d.id IS NOT NULL OR ownerWeg.id = :wegId)')
             ->groupBy('r.id')
             ->setParameter('wegId', $wegId)
+            ->setParameter('invoiceSource', LegacyWegSource::Rechnung)
+            ->setParameter('paymentSource', LegacyWegSource::Zahlung)
             ->getQuery()
             ->getResult();
     }

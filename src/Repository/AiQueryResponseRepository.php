@@ -23,13 +23,16 @@ class AiQueryResponseRepository extends ServiceEntityRepository
      *
      * @return AiQueryResponse[]
      */
-    public function getGoodClaudeExamples(int $limit = 10): array
+    public function getGoodClaudeExamplesForWeg(int $wegId, int $limit = 10): array
     {
         return $this->createQueryBuilder('r')
-            ->where('r.provider = :provider')
+            ->innerJoin('r.tenantAssignment', 'tenant')
+            ->where('tenant.weg = :wegId')
+            ->andWhere('r.provider = :provider')
             ->andWhere('r.userRating = :rating')
             ->andWhere('r.wasUsedForTraining = false')
             ->setParameter('provider', 'claude')
+            ->setParameter('wegId', $wegId)
             ->setParameter('rating', 'good')
             ->orderBy('r.createdAt', 'DESC')
             ->setMaxResults($limit)
@@ -37,8 +40,22 @@ class AiQueryResponseRepository extends ServiceEntityRepository
             ->getResult();
     }
 
+    public function findForWeg(int $responseId, \App\Entity\Weg $weg): ?AiQueryResponse
+    {
+        return $this->createQueryBuilder('r')
+            ->innerJoin('r.tenantAssignment', 'tenant')
+            ->andWhere('r.id = :responseId')
+            ->andWhere('tenant.weg = :weg')
+            ->setParameter('responseId', $responseId)
+            ->setParameter('weg', $weg)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
     /**
      * Get metrics for comparison.
+     *
+     * @return list<array<string, mixed>>
      */
     public function getProviderMetrics(): array
     {
@@ -61,6 +78,8 @@ class AiQueryResponseRepository extends ServiceEntityRepository
 
     /**
      * Mark examples as used for training.
+     *
+     * @param list<int|null> $ids
      */
     public function markAsUsedForTraining(array $ids): void
     {

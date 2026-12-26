@@ -61,6 +61,12 @@ class PdfReportGenerator implements ReportGeneratorInterface
         return $this->hgaService->validateCalculationInputs($einheit, $year);
     }
 
+    /** @param list<string> $arguments */
+    protected function createRendererProcess(array $arguments): Process
+    {
+        return new Process($arguments, $this->projectDir);
+    }
+
     /**
      * Generate PDF content from data.
      *
@@ -76,10 +82,11 @@ class PdfReportGenerator implements ReportGeneratorInterface
             'renderer' => 'chrome',
         ]);
 
-        return $this->renderWithChrome($html);
+        // Preserve the legacy footer bytes while migrating the renderer contract.
+        return $this->renderWithChrome($html, 'Hausgeldabrechnung  -');
     }
 
-    private function renderWithChrome(string $html): string
+    private function renderWithChrome(string $html, string $footerText): string
     {
         $tmpDir = sys_get_temp_dir();
         $inputBase = tempnam($tmpDir, 'hga_html_');
@@ -181,15 +188,9 @@ JS;
             $processArgs = ['node', $tempScript, $inputPath, $outputPath];
         }
 
-        $process = new Process($processArgs, $this->projectDir);
+        $process = $this->createRendererProcess($processArgs);
         $nodePath = $this->projectDir . '/node_modules';
         $env = ['NODE_PATH' => $nodePath];
-        $footerText = mb_trim(\sprintf(
-            'Hausgeldabrechnung %s - %s %s',
-            $data['year'] ?? '',
-            $data['einheit']['nummer'] ?? '',
-            $data['einheit']['beschreibung'] ?? ''
-        ));
         $env['HGA_PDF_FOOTER_TEXT'] = $footerText;
         $puppeteerModule = $this->projectDir . '/node_modules/puppeteer';
         if (is_dir($puppeteerModule)) {

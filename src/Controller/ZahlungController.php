@@ -2,11 +2,17 @@
 
 namespace App\Controller;
 
+use App\Accounting\Value\AccountingPermission;
+use App\Accounting\Value\LegacyWegSource;
 use App\Entity\WegEinheit;
 use App\Repository\DienstleisterRepository;
 use App\Repository\KostenkontoRepository;
+use App\Repository\KostenkontoVorschlagRepository;
+use App\Repository\WegRepository;
 use App\Repository\ZahlungRepository;
 use App\Repository\ZahlungskategorieRepository;
+use App\Security\LegacyWegAccess;
+use App\Security\WegMembershipAccess;
 use App\Service\ZahlungKategorisierungService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -18,8 +24,9 @@ use Symfony\Component\Routing\Attribute\Route;
 class ZahlungController extends AbstractController
 {
     #[Route('/', name: 'app_zahlung_index', methods: ['GET'])]
-    public function index(Request $request, ZahlungRepository $zahlungRepository, KostenkontoRepository $kostenkontoRepository, ZahlungskategorieRepository $zahlungskategorieRepository, DienstleisterRepository $dienstleisterRepository, EntityManagerInterface $entityManager): Response
+    public function index(Request $request, ZahlungRepository $zahlungRepository, KostenkontoRepository $kostenkontoRepository, ZahlungskategorieRepository $zahlungskategorieRepository, DienstleisterRepository $dienstleisterRepository, EntityManagerInterface $entityManager, LegacyWegAccess $wegAccess, WegMembershipAccess $membershipAccess, WegRepository $wegRepository, KostenkontoVorschlagRepository $vorschlagRepository): Response
     {
+        $allowedIds = $wegAccess->readableSourceIds(LegacyWegSource::Zahlung);
         // Get filter parameters
         $kostenkontoId = $request->query->get('kostenkonto');
         $zahlungskategorieId = $request->query->get('zahlungskategorie');
@@ -58,7 +65,7 @@ class ZahlungController extends AbstractController
         // Build criteria for filtering
         if ($onlyUncategorized) {
             // Find payments where hauptkategorie OR kostenkonto is missing
-            $zahlungen = $zahlungRepository->findUncategorized();
+            $zahlungen = $zahlungRepository->findUncategorizedForIds($allowedIds);
         } elseif ($startDate || $endDate) {
             // Use new flexible filtering method when date range is provided
             $criteria = [];
@@ -78,7 +85,7 @@ class ZahlungController extends AbstractController
                 $criteria['abrechnungsjahrZuordnung'] = $abrechnungsjahr;
             }
 
-            $zahlungen = $zahlungRepository->findByFilters($criteria, $startDate, $endDate);
+            $zahlungen = $zahlungRepository->findByFilters($criteria, $allowedIds, $startDate, $endDate);
         } else {
             $criteria = [];
             if ($kostenkontoId) {
@@ -98,10 +105,8 @@ class ZahlungController extends AbstractController
             }
 
             // Get filtered payments
-            $zahlungen = $zahlungRepository->findBy(
-                $criteria,
-                ['datum' => 'DESC']
-            );
+            $criteria['id'] = $allowedIds;
+            $zahlungen = [] === $allowedIds ? [] : $zahlungRepository->findBy($criteria, ['datum' => 'DESC']);
         }
 
         // Apply transaction type filter (income/expense) after fetching
@@ -139,7 +144,9 @@ class ZahlungController extends AbstractController
         $kostenkontos = $kostenkontoRepository->findBy(['isActive' => true], ['nummer' => 'ASC']);
         $zahlungskategorien = $zahlungskategorieRepository->findBy([], ['name' => 'ASC']);
         $dienstleister = $dienstleisterRepository->findServiceProvidersOnly();
-        $wegEinheiten = $entityManager->getRepository(WegEinheit::class)->findBy([], ['nummer' => 'ASC']);
+        $wegIds = $membershipAccess->readableWegIds();
+        $wegs = [] === $wegIds ? [] : $wegRepository->findBy(['id' => $wegIds]);
+        $wegEinheiten = [] === $wegs ? [] : $entityManager->getRepository(WegEinheit::class)->findBy(['weg' => $wegs], ['nummer' => 'ASC']);
 
         return $this->render('zahlung/index.html.twig', [
             'zahlungen' => $zahlungen,
@@ -163,6 +170,9 @@ class ZahlungController extends AbstractController
             'incomeCount' => $incomeCount,
             'expenseCount' => $expenseCount,
             'hasActiveFilter' => $hasActiveFilter,
+            'kontoVorschlaege' => $vorschlagRepository->openByZahlungId($zahlungen),
+            'writableZahlungIds' => $wegAccess->writableSourceIds(LegacyWegSource::Zahlung),
+            'canCategorize' => [] !== $membershipAccess->writableWegIds(),
         ]);
     }
 
@@ -172,6 +182,9 @@ class ZahlungController extends AbstractController
         ZahlungRepository $zahlungRepository,
         ZahlungKategorisierungService $kategorisierungService,
         EntityManagerInterface $entityManager,
+        LegacyWegAccess $wegAccess,
+        WegMembershipAccess $membershipAccess,
+        KostenkontoVorschlagRepository $vorschlagRepository,
     ): Response {
         if (!$this->isCsrfTokenValid('bulk_kategorisieren', $request->request->get('_token'))) {
             $this->addFlash('error', 'Ungültiges CSRF-Token.');
@@ -179,24 +192,37 @@ class ZahlungController extends AbstractController
             return $this->redirectToRoute('app_zahlung_index');
         }
 
-        // Get all uncategorized payments (missing hauptkategorie OR kostenkonto)
-        $zahlungen = $zahlungRepository->findUncategorized();
+        if ([] === $membershipAccess->writableWegIds()) {
+            throw $this->createAccessDeniedException('WEG write access required for bulk categorization');
+        }
+
+        // Get all writable uncategorized payments (missing hauptkategorie OR kostenkonto)
+        $zahlungen = $zahlungRepository->findUncategorizedForIds($wegAccess->writableSourceIds(LegacyWegSource::Zahlung));
 
         $categorized = 0;
         foreach ($zahlungen as $zahlung) {
-            if ($kategorisierungService->kategorisieren($zahlung)) {
+            $weg = $wegAccess->assertAllowed(LegacyWegSource::Zahlung, $zahlung->getId(), AccountingPermission::Write);
+            if ($kategorisierungService->kategorisieren($zahlung, $weg)) {
                 ++$categorized;
             }
         }
 
         $entityManager->flush();
 
-        $uncategorized = \count($zahlungen) - $categorized;
+        $suggested = \count($vorschlagRepository->openByZahlungId($zahlungen));
+        $uncategorized = \count($zahlungen) - $categorized - $suggested;
 
         if ($categorized > 0) {
             $this->addFlash('success', \sprintf(
                 '%d Zahlungen wurden automatisch kategorisiert.',
                 $categorized
+            ));
+        }
+
+        if ($suggested > 0) {
+            $this->addFlash('info', \sprintf(
+                'Für %d Zahlungen liegt ein KI-Vorschlag vor. Das Kostenkonto wird erst nach Ihrer Bestätigung übernommen.',
+                $suggested
             ));
         }
 
@@ -207,7 +233,7 @@ class ZahlungController extends AbstractController
             ));
         }
 
-        if (0 === $categorized && 0 === $uncategorized) {
+        if (0 === \count($zahlungen)) {
             $this->addFlash('info', 'Alle Zahlungen sind bereits kategorisiert.');
         }
 

@@ -19,6 +19,9 @@ class OllamaProvider implements AIProviderInterface
     ) {
     }
 
+    /**
+     * @param array<array-key, mixed> $context
+     */
     public function answerQuery(string $query, array $context): string
     {
         return $this->ollamaService->answerQuery($query, $context);

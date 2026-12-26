@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "$MOCK_DOCKER_LOG"
+case "${MOCK_DOCKER_MODE:-dump}" in
+    dump) printf '%s\n' '-- synthetic test dump, no customer data' ;;
+    empty) exit 0 ;;
+    failure) printf '%s\n' '-- synthetic partial output'; exit 7 ;;
+    restore) cat >/dev/null; exit 0 ;;
+    restore-failure) cat >/dev/null; exit 9 ;;
+    *) exit 99 ;;
+esac

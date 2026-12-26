@@ -3,6 +3,7 @@
 {{ form_start(form, {'action': path('app_dokument_new'), 'attr': {'data-action': 'submit->dokument#submitForm', 'enctype': 'multipart/form-data'}}) }}
     <div class="grid gap-4 mb-4 sm:grid-cols-2">
         <div class="sm:col-span-2">
+            {{ form_row(form.weg) }}
             {{ form_row(form.datei) }}
         </div>
         <div>

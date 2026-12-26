@@ -5,13 +5,19 @@ declare(strict_types=1);
 namespace App\Service\Hga;
 
 use App\Entity\Dokument;
+use App\Entity\HgaQualityFeedback;
 use App\Repository\HgaQualityFeedbackRepository;
 use App\Service\AI\ClaudeProvider;
 use App\Service\OllamaService;
 use Psr\Log\LoggerInterface;
 
 /**
- * AI-powered quality checks for HGA documents.
+ * Rule-based quality checks for HGA documents with an optional AI explanation.
+ *
+ * The rules alone decide status and severity. The AI text is informational.
+ *
+ * @phpstan-type LegacyCheck array{category: string, severity: 'critical'|'high'|'medium'|'low', status: 'pass'|'fail'|'warning', message: string, details: array<array-key, mixed>}
+ * @phpstan-type AiExplanation array{summary: string, confidence: float|null, issues_found: list<array<string, string>>}
  */
 class HgaQualityCheckService
 {
@@ -34,19 +40,8 @@ class HgaQualityCheckService
      *   status: 'pass'|'warning'|'critical',
      *   provider: string,
      *   processing_time: float,
-     *   checks: array<array{
-     *     category: string,
-     *     severity: 'critical'|'high'|'medium'|'low',
-     *     status: 'pass'|'fail'|'warning',
-     *     message: string,
-     *     details: array
-     *   }>,
-     *   ai_analysis: array{
-     *     overall_assessment: string,
-     *     confidence: float,
-     *     issues_found: array,
-     *     summary: string
-     *   }|null,
+     *   checks: list<LegacyCheck>,
+     *   ai_analysis: AiExplanation|null,
      *   user_feedback_injected: int
      * }
      */
@@ -69,28 +64,21 @@ class HgaQualityCheckService
         $checks = array_merge($checks, $this->checkCalculationPlausibility($hgaData));
         $checks = array_merge($checks, $this->checkCompliance($hgaData));
 
-        // Determine overall status from rule-based checks
+        // The rule-based checks alone determine the status.
         $status = $this->determineOverallStatus($checks);
 
         // Get recent user feedback for AI context
-        $userFeedback = $includeUserFeedback
-            ? $this->feedbackRepository->getRecentIssues(10)
+        $userFeedback = $includeUserFeedback && null !== $dokument->getWeg()
+            ? $this->feedbackRepository->getRecentIssuesForWeg($dokument->getWeg(), 10)
             : [];
 
-        // Run AI analysis
+        // The AI only explains the result, it cannot change it.
         $aiAnalysis = $this->runAIAnalysis(
             $hgaData,
             $checks,
             $provider,
             $userFeedback
         );
-
-        // Update status based on AI findings
-        if ($aiAnalysis && 'critical' === $aiAnalysis['overall_assessment']) {
-            $status = 'critical';
-        } elseif ($aiAnalysis && 'warning' === $aiAnalysis['overall_assessment'] && 'pass' === $status) {
-            $status = 'warning';
-        }
 
         $processingTime = microtime(true) - $startTime;
 
@@ -123,7 +111,9 @@ class HgaQualityCheckService
         $checks = array_merge($checks, $this->checkCompliance($hgaData));
 
         // Get recent user feedback
-        $userFeedback = $this->feedbackRepository->getRecentIssues(10);
+        $userFeedback = null !== $dokument->getWeg()
+            ? $this->feedbackRepository->getRecentIssuesForWeg($dokument->getWeg(), 10)
+            : [];
 
         // Build and return prompt
         return $this->buildAIPrompt($hgaData, $checks, $userFeedback);
@@ -131,6 +121,10 @@ class HgaQualityCheckService
 
     /**
      * Check data completeness (critical issues).
+     *
+     * @param array<array-key, mixed> $hgaData
+     *
+     * @return list<LegacyCheck>
      */
     private function checkDataCompleteness(array $hgaData): array
     {
@@ -235,6 +229,10 @@ class HgaQualityCheckService
 
     /**
      * Check calculation plausibility.
+     *
+     * @param array<array-key, mixed> $hgaData
+     *
+     * @return list<LegacyCheck>
      */
     private function checkCalculationPlausibility(array $hgaData): array
     {
@@ -322,6 +320,10 @@ class HgaQualityCheckService
 
     /**
      * Check compliance (§35a, distribution keys, etc.).
+     *
+     * @param array<array-key, mixed> $hgaData
+     *
+     * @return list<LegacyCheck>
      */
     private function checkCompliance(array $hgaData): array
     {
@@ -369,10 +371,12 @@ class HgaQualityCheckService
     /**
      * Run AI analysis using selected provider.
      *
-     * @param array  $hgaData      Structured HGA data
-     * @param array  $checks       Results from rule-based checks
-     * @param string $provider     'ollama' or 'claude'
-     * @param array  $userFeedback Recent user-reported issues
+     * @param array<array-key, mixed>  $hgaData      Structured legacy HGA data
+     * @param list<LegacyCheck>        $checks       Results from rule-based checks
+     * @param string                   $provider     'ollama' or 'claude'
+     * @param list<HgaQualityFeedback> $userFeedback Recent user-reported issues
+     *
+     * @return AiExplanation|null
      */
     private function runAIAnalysis(
         array $hgaData,
@@ -384,13 +388,10 @@ class HgaQualityCheckService
             // Build AI prompt
             $prompt = $this->buildAIPrompt($hgaData, $checks, $userFeedback);
 
-            // Log the prompt for debugging
+            // Log operational metadata only, never document content or owner data.
             $this->logger->info('HGA Quality Check - AI Prompt', [
                 'provider' => $provider,
                 'prompt_length' => mb_strlen($prompt),
-                'prompt' => $prompt,
-                'einheit' => $hgaData['einheit']['nummer'] ?? 'unknown',
-                'year' => $hgaData['year'] ?? 'unknown',
             ]);
 
             // Ollama (local LLM)
@@ -400,10 +401,10 @@ class HgaQualityCheckService
                 // Log the response
                 $this->logger->info('HGA Quality Check - AI Response', [
                     'provider' => $provider,
-                    'response' => $response,
+                    'response_received' => true,
                 ]);
 
-                return $response;
+                return $this->explanationOnly($response);
             }
 
             // Claude (Anthropic API)
@@ -418,10 +419,10 @@ class HgaQualityCheckService
                 // Log the response
                 $this->logger->info('HGA Quality Check - AI Response', [
                     'provider' => $provider,
-                    'response' => $response,
+                    'response_received' => true,
                 ]);
 
-                return $response;
+                return $this->explanationOnly($response);
             }
 
             // Helpful error for typos
@@ -435,8 +436,7 @@ class HgaQualityCheckService
         } catch (\Exception $e) {
             $this->logger->error('AI analysis failed', [
                 'provider' => $provider,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
+                'exception_class' => $e::class,
             ]);
 
             // Re-throw in debug mode to see what's happening
@@ -449,7 +449,45 @@ class HgaQualityCheckService
     }
 
     /**
+     * Keep only explanatory text. Any status, assessment or severity in the
+     * provider answer is dropped, so it can neither be shown nor stored as a result.
+     *
+     * @param array<array-key, mixed> $response
+     *
+     * @return AiExplanation
+     */
+    private function explanationOnly(array $response): array
+    {
+        $confidence = $response['confidence'] ?? null;
+        $issues = [];
+        foreach (\is_array($response['issues_found'] ?? null) ? $response['issues_found'] : [] as $issue) {
+            if (!\is_array($issue)) {
+                continue;
+            }
+            $texts = [];
+            foreach (['category', 'issue', 'details', 'recommendation'] as $field) {
+                if (\is_string($issue[$field] ?? null)) {
+                    $texts[$field] = $issue[$field];
+                }
+            }
+            if ([] !== $texts) {
+                $issues[] = $texts;
+            }
+        }
+
+        return [
+            'summary' => \is_string($response['summary'] ?? null) ? $response['summary'] : '',
+            'confidence' => (\is_float($confidence) || \is_int($confidence)) && $confidence >= 0 && $confidence <= 1 ? (float) $confidence : null,
+            'issues_found' => $issues,
+        ];
+    }
+
+    /**
      * Build comprehensive AI prompt with context.
+     *
+     * @param array<array-key, mixed>  $hgaData
+     * @param list<LegacyCheck>        $checks
+     * @param list<HgaQualityFeedback> $userFeedback
      */
     private function buildAIPrompt(array $hgaData, array $checks, array $userFeedback): string
     {
@@ -522,7 +560,7 @@ class HgaQualityCheckService
         }
 
         return <<<PROMPT
-Analysiere diese Hausgeldabrechnung auf Fehler und Auffälligkeiten:{$userFeedbackContext}
+Erkläre das Ergebnis der regelbasierten Prüfung dieser Hausgeldabrechnung:{$userFeedbackContext}
 
 EINHEIT:
 - Nummer: {$einheitNummer}
@@ -554,15 +592,14 @@ STEUERLICH ABSETZBAR (§35a EStG):
 - Gesamt absetzbar: {$taxDeductibleTotal} EUR
 - Steuerermäßigung: {$taxReduction} EUR
 
-BEREITS ERKANNTE PROBLEME:
+ERGEBNIS DER REGELBASIERTEN PRÜFUNG:
 {$failedChecksList}
 
 AUFGABE:
-1. Prüfe die Plausibilität aller Beträge
-2. Identifiziere ungewöhnliche Muster oder Anomalien
-3. Bewerte die Vollständigkeit der Daten
-4. Erkenne mögliche Berechnungsfehler
-5. Gib konkrete Handlungsempfehlungen
+1. Erkläre die gemeldeten Probleme verständlich
+2. Nenne weitere Auffälligkeiten nur als Hinweis, den ein Mensch prüfen muss
+3. Gib konkrete Handlungsempfehlungen
+4. Vergib keinen Prüfstatus, keine Gesamtbewertung und keinen Schweregrad. Darüber entscheiden allein die Regeln.
 
 WICHTIG:
 - Heizkosten sollten typisch zwischen €800-€2000 pro Einheit/Jahr liegen
@@ -572,24 +609,26 @@ WICHTIG:
 
 Antworte NUR mit gültigem JSON:
 {
-    "overall_assessment": "pass" | "warning" | "critical",
     "confidence": 0.0-1.0,
     "issues_found": [
         {
             "category": "data_completeness" | "calculation" | "pattern" | "compliance",
-            "severity": "critical" | "high" | "medium" | "low",
             "issue": "Kurzbeschreibung",
             "details": "Ausführliche Erklärung",
             "recommendation": "Was sollte korrigiert werden"
         }
     ],
-    "summary": "Zusammenfassung der Qualitätsprüfung in 2-3 Sätzen"
+    "summary": "Erklärung des Prüfergebnisses in 2-3 Sätzen"
 }
 PROMPT;
     }
 
     /**
      * Determine overall status from check results.
+     *
+     * @param list<LegacyCheck> $checks
+     *
+     * @return 'pass'|'warning'|'critical'
      */
     private function determineOverallStatus(array $checks): string
     {

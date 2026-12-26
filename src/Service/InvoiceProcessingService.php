@@ -2,7 +2,9 @@
 
 namespace App\Service;
 
+use App\Accounting\Value\LegacyWegSource;
 use App\Entity\Dokument;
+use App\Entity\LegacyWegAssignment;
 use App\Entity\Rechnung;
 use App\Service\Parser\ParserFactory;
 use Doctrine\ORM\EntityManagerInterface;
@@ -39,7 +41,7 @@ class InvoiceProcessingService
         }
 
         if (!$dienstleister->isParserEnabled()) {
-            $this->logger->debug('Parser is not enabled for Dienstleister: ' . $dienstleister->getBezeichnung());
+            $this->logger->debug('Parser is not enabled for Dienstleister');
 
             return null;
         }
@@ -63,24 +65,31 @@ class InvoiceProcessingService
             }
 
             // Parse the document
-            $this->logger->info('Parsing document: ' . $dokument->getDateiname());
+            $this->logger->info('Parsing document', ['document_id' => $dokument->getId()]);
             $rechnung = $parser->parse($dokument);
+            $weg = $dokument->getWeg();
+            if (null === $weg) {
+                throw new \DomainException('An explicit WEG is required to create an invoice from a document.');
+            }
 
-            // Link the Rechnung to the Dokument
-            $dokument->setRechnung($rechnung);
+            $this->entityManager->wrapInTransaction(static function (EntityManagerInterface $manager) use ($dokument, $rechnung, $weg): void {
+                $dokument->setRechnung($rechnung);
+                $manager->persist($rechnung);
+                $manager->flush();
+                $rechnungId = $rechnung->getId();
+                if (null === $rechnungId) {
+                    throw new \LogicException('Invoice ID missing after persistence');
+                }
+                $manager->persist(new LegacyWegAssignment(LegacyWegSource::Rechnung, $rechnungId, $weg));
+            });
 
-            // Persist the Rechnung
-            $this->entityManager->persist($rechnung);
-            $this->entityManager->flush();
-
-            $this->logger->info('Successfully created Rechnung: ' . $rechnung->getRechnungsnummer());
+            $this->logger->info('Successfully created Rechnung', ['document_id' => $dokument->getId()]);
 
             return $rechnung;
         } catch (\Exception $e) {
-            $this->logger->error('Failed to parse document: ' . $e->getMessage(), [
+            $this->logger->error('Failed to parse document', [
                 'document_id' => $dokument->getId(),
-                'filename' => $dokument->getDateiname(),
-                'exception' => $e,
+                'exception_class' => $e::class,
             ]);
 
             throw $e; // Re-throw for controller to handle
@@ -105,10 +114,10 @@ class InvoiceProcessingService
                     'success' => true,
                     'rechnung' => $rechnung,
                 ];
-            } catch (\Exception $e) {
+            } catch (\Exception) {
                 $results[$dokument->getId()] = [
                     'success' => false,
-                    'error' => $e->getMessage(),
+                    'error' => 'Dokument konnte nicht verarbeitet werden.',
                 ];
             }
         }

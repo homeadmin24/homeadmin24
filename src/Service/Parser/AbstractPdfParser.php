@@ -3,6 +3,7 @@
 namespace App\Service\Parser;
 
 use App\Entity\Dokument;
+use App\Service\DocumentStoragePath;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
 
@@ -31,6 +32,16 @@ abstract class AbstractPdfParser implements ParserInterface
     public function getRequiredFields(): array
     {
         return ['rechnungsnummer', 'betrag_mit_steuern'];
+    }
+
+    protected function documentFile(Dokument $dokument): string
+    {
+        $projectDir = $this->projectDir ?? getcwd();
+        if (false === $projectDir) {
+            throw new \RuntimeException('Projektverzeichnis nicht verfügbar.');
+        }
+
+        return DocumentStoragePath::requireExistingFile($projectDir, $dokument->getDateipfad());
     }
 
     /**

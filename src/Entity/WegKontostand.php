@@ -23,7 +23,7 @@ class WegKontostand
     #[ORM\Column(type: Types::INTEGER)]
     private ?int $year = null;
 
-    #[ORM\Column(length: 20, enumType: BankkontoTyp::class)]
+    #[ORM\Column(length: 20, enumType: BankkontoTyp::class, options: ['default' => 'hausgeld'])]
     private BankkontoTyp $bankkontoTyp = BankkontoTyp::HAUSGELD;
 
     #[ORM\Column(type: Types::DATE_MUTABLE)]
@@ -44,7 +44,7 @@ class WegKontostand
     #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 2)]
     private ?string $saldoEnd = null;
 
-    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    #[ORM\Column(type: Types::TEXT, length: 65535, nullable: true)]
     private ?string $bemerkung = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]

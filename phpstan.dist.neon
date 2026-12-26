@@ -6,6 +6,27 @@ parameters:
         - public/
         - src/
         - tests/
+        - tools/diagnostics/migration-inventory.php
+        - tools/diagnostics/mysql-migration-probe.php
+        - tools/diagnostics/SchemaSnapshot.php
+        - tools/diagnostics/inspect-local-installed-schema.php
+
+    scanFiles:
+        - migrations/Version20261014_B02SchemaBaseline.php
+        - migrations/Version20261015_B03WegMembership.php
+        - migrations/Version20261015_B03WegWirtschaftsplan.php
+        - migrations/Version20261016_B03AiQueryWeg.php
+        - migrations/Version20261017_H21AccountingPeriod.php
+        - migrations/Version20261018_H21bAccountingPeriodStatusChange.php
+        - migrations/Version20261019_H22aAccountingEntry.php
+        - migrations/Version20261020_H22bAccountingSourceLinks.php
+        - migrations/Version20261021_H23aDocumentVersion.php
+        - migrations/Version20261022_H23bAccountingEntryEvidence.php
+        - migrations/Version20261023_H24aBankAccountTransactions.php
+        - migrations/Version20261024_H24bSettlementAllocation.php
+        - migrations/Version20261025_H25bLegacyBackfillBatch.php
+        - migrations/Version20261225_KostenkontoVorschlag.php
+        - tools/diagnostics/SchemaSnapshot.php
     
     # Exclude problematic paths
     excludePaths:
@@ -19,12 +40,3 @@ parameters:
         - 
             message: '#Property .+::\$id \(int\|null\) is never assigned int so it can be removed from the property type\.#'
             path: '**/Entity/*.php'
-        
-        # Complex fixture array checks that PHPStan over-analyzes
-        -
-            message: '#Call to function is_array\(\) .+ will always evaluate to true\.#'
-            path: '**/DataFixtures/ZahlungskategorieNewFixtures.php'
-            
-        -
-            message: '#Offset .+ in isset\(\) always exists and is not nullable\.#'
-            path: '**/DataFixtures/ZahlungskategorieNewFixtures.php'

@@ -73,32 +73,8 @@ echo ""
 echo "View prompt only (instant):"
 echo "  $BASE_URL/dokument/$DOKUMENT_ID/quality-check-debug"
 echo ""
-echo "Test with Ollama (60-90 seconds):"
-echo "  $BASE_URL/dokument/$DOKUMENT_ID/quality-check-debug?full=1&provider=ollama"
+echo "For a full check, open the prompt URL while logged in and submit the form."
+echo "The form offers Ollama and Claude and includes a session CSRF token."
 echo ""
-echo "Test with Claude (5-10 seconds):"
-echo "  $BASE_URL/dokument/$DOKUMENT_ID/quality-check-debug?full=1&provider=claude"
-echo ""
-
-# Ask if user wants to test now
-read -p "Test Ollama now? (y/N): " -n 1 -r
-echo
-if [[ $REPLY =~ ^[Yy]$ ]]; then
-    echo ""
-    echo "Testing Ollama (this will take 60-90 seconds)..."
-    echo "Started at: $(date +%H:%M:%S)"
-
-    if [ -n "$EXEC_PREFIX" ]; then
-        $EXEC_PREFIX curl -s "$BASE_URL/dokument/$DOKUMENT_ID/quality-check-debug?full=1&provider=ollama" \
-            | head -100
-    else
-        curl -s "$BASE_URL/dokument/$DOKUMENT_ID/quality-check-debug?full=1&provider=ollama" \
-            | head -100
-    fi
-
-    echo ""
-    echo "Completed at: $(date +%H:%M:%S)"
-fi
-
 echo ""
 echo "Done!"

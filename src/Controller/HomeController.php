@@ -2,7 +2,9 @@
 
 namespace App\Controller;
 
+use App\Accounting\Value\LegacyWegSource;
 use App\Repository\ZahlungRepository;
+use App\Security\LegacyWegAccess;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -10,11 +12,12 @@ use Symfony\Component\Routing\Attribute\Route;
 class HomeController extends AbstractController
 {
     #[Route('/', name: 'app_home')]
-    public function index(ZahlungRepository $zahlungRepository): Response
+    public function index(ZahlungRepository $zahlungRepository, LegacyWegAccess $wegAccess): Response
     {
         // You could add statistics for the dashboard here
         // For example, get the total amounts for expenses and income
-        $allPayments = $zahlungRepository->findAll();
+        $paymentIds = $wegAccess->readableSourceIds(LegacyWegSource::Zahlung);
+        $allPayments = [] === $paymentIds ? [] : $zahlungRepository->findBy(['id' => $paymentIds]);
 
         $totalIncome = 0;
         $totalExpenses = 0;

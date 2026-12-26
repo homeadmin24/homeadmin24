@@ -200,10 +200,10 @@ class LlmParser extends AbstractPdfParser
         } catch (\Exception $e) {
             $this->logger->error('LlmParser: AI extraction failed', [
                 'provider' => $this->provider,
-                'error' => $e->getMessage(),
+                'exception_class' => $e::class,
             ]);
 
-            throw new \RuntimeException(\sprintf('AI extraction failed with %s: %s', $this->provider, $e->getMessage()), 0, $e);
+            throw new \RuntimeException(\sprintf('AI extraction failed with %s', $this->provider));
         }
     }
 
@@ -284,6 +284,9 @@ class LlmParser extends AbstractPdfParser
         return $value;
     }
 
+    /**
+     * @param array<array-key, mixed> $data legacy extraction payload, not a validated invoice schema
+     */
     private function hasRequiredFields(array $data): bool
     {
         return !empty($data['rechnungsnummer']) && !empty($data['betrag_mit_steuern']);
@@ -294,17 +297,6 @@ class LlmParser extends AbstractPdfParser
      */
     private function getPdfPath(Dokument $dokument): string
     {
-        if (!$dokument->getDateipfad()) {
-            throw new \InvalidArgumentException('Document has no file path');
-        }
-
-        // Use Dokument's method which knows the correct path (/data/dokumente/)
-        $absolutePath = $dokument->getAbsoluterPfad($this->projectDir);
-
-        if (!file_exists($absolutePath)) {
-            throw new \InvalidArgumentException("PDF file not found: {$absolutePath}");
-        }
-
-        return $absolutePath;
+        return $this->documentFile($dokument);
     }
 }

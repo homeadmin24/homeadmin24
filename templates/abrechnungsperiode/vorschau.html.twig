@@ -1,0 +1,93 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Vorschau der Abrechnung{% endblock %}
+
+{% set card = 'p-4 mb-4 bg-white dark:bg-gray-800 rounded-lg shadow' %}
+{% set heading = 'text-lg font-semibold text-gray-900 dark:text-white mb-2' %}
+{% set link = 'text-blue-700 dark:text-blue-400 hover:underline' %}
+
+{% block body %}
+<div class="antialiased bg-gray-50 dark:bg-gray-900">
+    {% include 'components/sidebar.html.twig' %}
+    <main class="p-4 md:ml-64 h-auto pt-6">
+        <div class="container mx-auto text-sm text-gray-700 dark:text-gray-300">
+            <a href="{{ path('app_abrechnungsperiode_index') }}" class="{{ link }}">Zurück zu den Perioden</a>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white mt-2 mb-2">Vorschau {{ period.startDate|date('Y') }}</h1>
+            <p class="mb-4">{{ period.weg.bezeichnung }}. Die Vorschau rechnet mit den Buchungen dieser WEG und ist ein Entwurf. Jede Version hält den Stand beim Erzeugen fest und ändert sich danach nicht mehr.</p>
+
+            {% for type, messages in app.flashes(['success', 'error']) %}
+                {% for message in messages %}
+                    <div role="alert" class="p-4 mb-4 rounded-lg {{ type == 'success' ? 'text-green-800 bg-green-50' : 'text-red-800 bg-red-50' }}">{{ message }}</div>
+                {% endfor %}
+            {% endfor %}
+
+            {% if unavailable %}
+                <section class="{{ card }}" data-section="nicht-moeglich"><p>{{ unavailable }}</p></section>
+            {% elseif gaps %}
+                <section class="{{ card }}" data-section="fehlt">
+                    <h2 class="{{ heading }}">Was noch fehlt</h2>
+                    <p class="mb-3">Diese Zahlungen kommen in der Abrechnung vor. Ohne ihre Buchungen wären die Beträge falsch.</p>
+                    {% for gap in gaps %}
+                        <h3 class="font-medium text-gray-900 dark:text-white mt-3">Abrechnungsjahr {{ gap.year }}</h3>
+                        <ul class="list-disc pl-5">
+                            {% for problem, ids in gap.problems %}
+                                <li>{{ problem }}: {{ ids|length }} {{ ids|length == 1 ? 'Zahlung' : 'Zahlungen' }}
+                                    <details class="inline-block align-top"><summary class="cursor-pointer {{ link }}">Nummern</summary>{{ ids|join(', ') }}</details>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                        {% if gap.period %}
+                            <a class="{{ link }}" href="{{ path('app_abrechnungsperiode_buchungen', {id: gap.period.id}) }}">Buchungen {{ gap.year }} öffnen</a>
+                        {% else %}
+                            <p>Für {{ gap.year }} gibt es noch keine Periode. Du legst sie auf der <a class="{{ link }}" href="{{ path('app_abrechnungsperiode_index') }}">Seite Perioden</a> an.</p>
+                        {% endif %}
+                    {% endfor %}
+                </section>
+            {% elseif editable %}
+                <form method="post" class="{{ card }}" data-section="erzeugen">
+                    <input type="hidden" name="_token" value="{{ csrf_token('abrechnungsperiode_' ~ period.id) }}">
+                    <h2 class="{{ heading }}">Neue Version</h2>
+                    <p class="mb-3">Alle nötigen Buchungen sind vorhanden. Das Erzeugen kann einige Sekunden dauern.</p>
+                    <button type="submit" class="text-white bg-blue-700 hover:bg-blue-800 font-medium rounded-lg text-sm px-4 py-2">Vorschau erzeugen</button>
+                </form>
+            {% endif %}
+
+            {% for row in versions %}
+                {% set version = row.version %}
+                <section class="{{ card }}" data-version="{{ version.id }}">
+                    <h2 class="{{ heading }}">Version {{ version.id }}{% if loop.first and versions|length > 1 %} (neueste){% endif %}</h2>
+                    <p class="mb-3">Erzeugt am {{ version.createdAt|date('d.m.Y H:i') }} von {{ version.createdBy.fullName }}. Enthält {{ row.payments }} Buchungen aus allen übernommenen Jahren.</p>
+                    <div class="overflow-x-auto">
+                        <table class="text-left mb-3">
+                            <thead><tr><th class="px-4 py-1">Einheit</th><th class="px-4 py-1">Eigentümer</th><th class="px-4 py-1">Mieter</th></tr></thead>
+                            <tbody>
+                                {% for unit in row.units|sort((a, b) => a.nummer <=> b.nummer) %}
+                                    <tr>
+                                        <td class="px-4 py-1">{{ unit.nummer }} {{ unit.bezeichnung }}</td>
+                                        {% if unit.nummer matches '/^\\d+$/' %}
+                                            <td class="px-4 py-1"><a class="{{ link }}" target="_blank" rel="noopener" href="{{ path('accounting_hga_preview', {snapshotId: version.id, nummer: unit.nummer}) }}">Hausgeldabrechnung</a></td>
+                                            <td class="px-4 py-1"><a class="{{ link }}" target="_blank" rel="noopener" href="{{ path('accounting_hga_preview_mieter', {snapshotId: version.id, nummer: unit.nummer}) }}">Betriebskostenabrechnung</a></td>
+                                        {% else %}
+                                            <td colspan="2" class="px-4 py-1">Für diese Einheitennummer nicht verfügbar</td>
+                                        {% endif %}
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% if row.blockers %}
+                        <details>
+                            <summary class="cursor-pointer">Offene Punkte beim Erzeugen ({{ row.blockers|length }})</summary>
+                            <ul class="list-disc pl-5 mt-1">{% for blocker in row.blockers %}<li>{{ blocker }}</li>{% endfor %}</ul>
+                        </details>
+                    {% else %}
+                        <p class="text-green-700 dark:text-green-400">Beim Erzeugen gab es keine offenen Punkte.</p>
+                    {% endif %}
+                </section>
+            {% else %}
+                <p class="{{ card }}">Es gibt noch keine Vorschau.</p>
+            {% endfor %}
+        </div>
+    </main>
+</div>
+{% endblock %}
